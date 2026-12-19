@@ -551,7 +551,7 @@ class LightningBolt {
         const cwT = Math.min(cw * taper * 0.5, clampW);
         const gwT = Math.min(gw * taper * 0.5, clampW);
         if (cv + 6 <= maxV) {
-          this._pushQuad(this.corePos, this.coreAlpha, cv, p0, p1, _tmpV3, cwT, 1);
+          this._pushQuad(this.corePos, this.coreAlpha, null, cv, p0, p1, _tmpV3, cwT, 1);
           cv += 6;
         }
         if (gv + 6 <= maxV) {
