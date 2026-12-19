@@ -3,8 +3,9 @@
 //   ShadowWraith ('wraith') — blinking hooded shadow spirit with claw lunge.
 //   MuspelBrute  ('brute')  — rig-based Muspelheim fire giant: ground pound,
 //                             burning footprints, death explosion.
-//   NidhoggWyrm  ('wyrm')   — burrowing serpent: 14 shared-geometry segments,
-//                             path-following body, burrow/erupt/exposed cycle.
+//   NidhoggWyrm  ('wyrm')   — burrowing serpent: ONE continuous tube body
+//                             rebuilt in place every frame, dorsal spikes,
+//                             burrow/erupt/exposed cycle.
 // All extend EnemyBase. No runtime lights (SPEC4 global rule): glow comes from
 // emissive materials (toneMapped false) and the ctx.effects API.
 
@@ -120,7 +121,8 @@ function wraithGeometries() {
   if (_wraithGeo) return _wraithGeo;
 
   // Tattered cloak: open cone with a jagged bottom edge (per-vertex offsets).
-  const cloak = new THREE.CylinderGeometry(0.16, 0.72, 1.7, 14, 5, true);
+  // Narrow at the top (hood line), slightly flared ragged hem at the bottom.
+  const cloak = new THREE.CylinderGeometry(0.1, 0.82, 1.7, 14, 5, true);
   const pos = cloak.attributes.position;
   for (let i = 0; i < pos.count; i++) {
     const y = pos.getY(i);
@@ -134,11 +136,14 @@ function wraithGeometries() {
   pos.needsUpdate = true;
   cloak.computeVertexNormals();
 
-  // Hood: pointed cone sitting on top of the cloak.
-  const hood = new THREE.ConeGeometry(0.34, 0.62, 10);
+  // Hood: narrow pointed cone sitting on top of the cloak.
+  const hood = new THREE.ConeGeometry(0.3, 0.66, 10);
 
   // Hood interior darkness (slightly smaller inverted cone, basic black).
-  const hoodInner = new THREE.ConeGeometry(0.26, 0.5, 8);
+  const hoodInner = new THREE.ConeGeometry(0.24, 0.52, 8);
+
+  // Face void: black sphere inside the hood opening so the face is darkness.
+  const voidSphere = new THREE.SphereGeometry(0.17, 10, 8);
 
   // Piercing eyes.
   const eye = new THREE.SphereGeometry(0.05, 8, 6);
@@ -154,7 +159,7 @@ function wraithGeometries() {
   clawFinger.rotateX(Math.PI / 2);
   clawFinger.translate(0, 0, 0.14);
 
-  _wraithGeo = { cloak, hood, hoodInner, eye, ribbon, clawArm, clawFinger };
+  _wraithGeo = { cloak, hood, hoodInner, voidSphere, eye, ribbon, clawArm, clawFinger };
   return _wraithGeo;
 }
 
@@ -187,11 +192,11 @@ export class ShadowWraith extends EnemyBase {
   _build() {
     const geo = wraithGeometries();
 
-    // --- Cloak (near-black, deep purple emissive rim, tattered hem) ---
-    const cloakMat = enemyMaterial(0x0a0812, {
-      emissive: 0x2a0a4a,
-      emissiveIntensity: 0.9,
-      roughness: 1.0,
+    // --- Cloak (near-black, faint purple rim emissive, tattered hem) ---
+    const cloakMat = enemyMaterial(0x0b0710, {
+      emissive: 0x2a0a40,
+      emissiveIntensity: 0.6,
+      roughness: 0.9,
       metalness: 0.0,
       side: THREE.DoubleSide,
     });
@@ -204,10 +209,10 @@ export class ShadowWraith extends EnemyBase {
     this.fadeMats = [this.cloak.material];
 
     // --- Hood + inner darkness ---
-    const hoodMat = enemyMaterial(0x080610, {
-      emissive: 0x1c0836,
-      emissiveIntensity: 0.8,
-      roughness: 1.0,
+    const hoodMat = enemyMaterial(0x0a0612, {
+      emissive: 0x2a0a40,
+      emissiveIntensity: 0.6,
+      roughness: 0.9,
       side: THREE.DoubleSide,
     });
     setBaseOpacity(hoodMat, 0.96);
@@ -225,14 +230,25 @@ export class ShadowWraith extends EnemyBase {
     this.group.add(hoodInner);
     this.fadeMats.push(innerMat);
 
-    // --- Piercing eyes (emissive 0xb070ff x4, toneMapped false -> bloom) ---
+    // --- Face void: black sphere inside the hood opening (the face is a void) ---
+    const voidMat = new THREE.MeshBasicMaterial({ color: 0x000000 });
+    setBaseOpacity(voidMat, 1.0);
+    const voidSphere = new THREE.Mesh(geo.voidSphere, voidMat);
+    voidSphere.position.set(0, 1.98, 0.1);
+    voidSphere.scale.set(1, 1.15, 1);
+    this.group.add(voidSphere);
+    this.fadeMats.push(voidMat);
+
+    // --- Piercing eyes (emissive 0xc080ff x4, toneMapped false -> bloom) ---
     const eyeMat = new THREE.MeshStandardMaterial({
       color: 0x0a0a0a,
-      emissive: 0xb070ff,
+      emissive: 0xc080ff,
       emissiveIntensity: 4,
       roughness: 0.4,
       toneMapped: false,
     });
+    // Colour values > 1 so the eyes bloom hard (SPEC4 global rule).
+    eyeMat.emissive.multiplyScalar(4);
     rememberBaseEmissive(eyeMat);
     this.eyeMat = eyeMat;
     this.eyes = [];
@@ -244,14 +260,14 @@ export class ShadowWraith extends EnemyBase {
       this.fadeMats.push(eyeMat);
     }
 
-    // --- Trailing ribbon strips (pivot rotation with sin waves) ---
-    const ribbonMat = enemyMaterial(0x0c0a16, {
-      emissive: 0x3a1066,
-      emissiveIntensity: 0.7,
-      roughness: 1.0,
+    // --- Trailing ribbon strips (near-black, alpha fade, pivot sway) ---
+    const ribbonMat = enemyMaterial(0x090610, {
+      emissive: 0x1c0830,
+      emissiveIntensity: 0.5,
+      roughness: 0.95,
       side: THREE.DoubleSide,
     });
-    setBaseOpacity(ribbonMat, 0.85);
+    setBaseOpacity(ribbonMat, 0.75);
     this.ribbonMat = ribbonMat;
     this.ribbons = [];
     const ribbonCount = 7;
@@ -875,19 +891,21 @@ export class MuspelBrute extends EnemyBase {
 
 // ===========================================================================
 // Nidhogg Wyrm — armoured serpent of the depths: burrow / erupt / exposed.
+// The body is ONE continuous tube mesh rebuilt in place every frame (no
+// per-frame allocations): a CatmullRomCurve3 with 16 reusable control points
+// is refreshed each frame, then 48 rings x 10 radial verts are written
+// directly into the BufferGeometry position/normal attributes.
 // ===========================================================================
 
-const WYRM_SEGMENTS = 14;
-const WYRM_SEG_SPACING = 0.85;
+const TUBE_SEGS = 48;   // rings along the body
+const TUBE_RADIAL = 10; // verts per ring
+const WYRM_CTRL_PTS = 16; // curve control points (P0 + 15 arch points)
+const WYRM_SPIKES = 13;   // dorsal spikes (one per old segment)
 
 // Shared geometries (module level, created once, reused by every instance).
 let _wyrmGeo = null;
 function wyrmGeometries() {
   if (_wyrmGeo) return _wyrmGeo;
-
-  // Body segment: slightly flattened dodecahedron (armoured plate look).
-  const segment = new THREE.DodecahedronGeometry(0.55, 0);
-  segment.scale(1.0, 0.78, 1.15);
 
   // Dorsal spike.
   const spike = new THREE.ConeGeometry(0.12, 0.5, 5);
@@ -907,8 +925,74 @@ function wyrmGeometries() {
   // Eye.
   const eye = new THREE.SphereGeometry(0.09, 8, 6);
 
-  _wyrmGeo = { segment, spike, head, jaw, fang, eye };
+  // Dirt mound at the burrow hole while exposed: flattened cone + torus rim.
+  const mound = new THREE.ConeGeometry(1.3, 0.45, 12, 1);
+  const moundRim = new THREE.TorusGeometry(1.15, 0.22, 6, 14);
+  moundRim.rotateX(-Math.PI / 2); // lie flat on the ground (torus is built upright)
+  moundRim.rotateX(Math.PI / 2);
+
+  _wyrmGeo = { spike, head, jaw, fang, eye, mound, moundRim };
   return _wyrmGeo;
+}
+
+// Shared dirt-mound material (never mutated, never flashed).
+let _wyrmMoundMat = null;
+function wyrmMoundMaterial() {
+  if (!_wyrmMoundMat) {
+    _wyrmMoundMat = new THREE.MeshStandardMaterial({
+      color: 0x3a2a18,
+      roughness: 1.0,
+      metalness: 0.0,
+      flatShading: true,
+    });
+  }
+  return _wyrmMoundMat;
+}
+
+// Reused temporaries for the tube rebuild (module level, zero allocation).
+const _wyrmUp = new THREE.Vector3(0, 1, 0);
+const _wyrmP0 = new THREE.Vector3();
+const _wyrmHole = new THREE.Vector3();
+const _wyrmBelow = new THREE.Vector3();
+const _wyrmC = new THREE.Vector3();
+const _wyrmPt = new THREE.Vector3();
+const _wyrmTan = new THREE.Vector3();
+const _wyrmNor = new THREE.Vector3();
+const _wyrmBin = new THREE.Vector3();
+const _wyrmRad = new THREE.Vector3();
+const _wyrmLook = new THREE.Vector3();
+const _wyrmDir = new THREE.Vector3();
+
+/**
+ * Builds the per-instance tube BufferGeometry: TUBE_SEGS rings x TUBE_RADIAL
+ * verts with indices, position + normal attributes (filled every frame).
+ */
+function createTubeGeometry() {
+  const vertCount = TUBE_SEGS * TUBE_RADIAL;
+  const positions = new Float32Array(vertCount * 3);
+  const normals = new Float32Array(vertCount * 3);
+  const indices = new Uint16Array((TUBE_SEGS - 1) * TUBE_RADIAL * 6);
+  let idx = 0;
+  for (let j = 0; j < TUBE_SEGS - 1; j++) {
+    for (let i = 0; i < TUBE_RADIAL; i++) {
+      const i2 = (i + 1) % TUBE_RADIAL;
+      const a = j * TUBE_RADIAL + i;
+      const b = j * TUBE_RADIAL + i2;
+      const c = (j + 1) * TUBE_RADIAL + i;
+      const d = (j + 1) * TUBE_RADIAL + i2;
+      indices[idx++] = a;
+      indices[idx++] = c;
+      indices[idx++] = b;
+      indices[idx++] = b;
+      indices[idx++] = c;
+      indices[idx++] = d;
+    }
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  geo.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
+  geo.setIndex(new THREE.BufferAttribute(indices, 1));
+  return geo;
 }
 
 export class NidhoggWyrm extends EnemyBase {
@@ -938,11 +1022,11 @@ export class NidhoggWyrm extends EnemyBase {
     this.eruptTo = new THREE.Vector3();
     this.eruptDuration = 1.1;
     this.eruptHeight = 5.0;
+    this.eruptFromSet = false; // true once an eruption has set eruptFrom
 
-    // Path history for the trailing body (segment i follows past head spots).
-    this.path = [];
-    this.pathSpacing = 0.35;
-    this.pathAccum = 0;
+    // Tube body state (rebuilt in place every frame while exposed).
+    this._frameCount = 0;
+    this._bodyTime = 0;
 
     this._build();
     // Start fully buried: everything hidden below the surface.
@@ -951,12 +1035,14 @@ export class NidhoggWyrm extends EnemyBase {
 
   update(dt) {
     // The manager's rise-from-ground spawn sinks this enemy 2 m below the
-    // surface for 0.8 s. While rising, keep every segment hidden (the wyrm
+    // surface for 0.8 s. While rising, keep every part hidden (the wyrm
     // "swims" up through the soil) and skip the base update so the AI does
     // not run mid-rise. The manager clears `rising` when the rise completes.
     if (this.rising) {
       this.headGroup.visible = false;
-      for (const seg of this.segments) seg.visible = false;
+      this.tubeMesh.visible = false;
+      this.moundGroup.visible = false;
+      for (const spike of this.spikes) spike.visible = false;
       this.buried = true;
       return;
     }
@@ -967,12 +1053,12 @@ export class NidhoggWyrm extends EnemyBase {
     const geo = wyrmGeometries();
 
     // Per-instance materials (hit flash on all segments -> cloned materials).
-    this.scaleMat = enemyMaterial(0x14201a, {
-      emissive: 0x0f3a1a,
-      emissiveIntensity: 0.55, // sickly green glow between plates
-      roughness: 0.75,
-      metalness: 0.15,
-      flatShading: true,
+    this.scaleMat = enemyMaterial(0x0b120e, {
+      emissive: 0x2a8a3a,
+      emissiveIntensity: 0.14, // sickly green glow between plates
+      roughness: 0.55,
+      metalness: 0.35,
+      flatShading: false,
     });
     rememberBaseEmissive(this.scaleMat);
 
@@ -1042,32 +1128,49 @@ export class NidhoggWyrm extends EnemyBase {
 
     this.group.add(this.headGroup);
 
-    // --- Body segments (shared geometry, per-instance flash materials) ---
-    this.segments = [];
-    for (let i = 1; i < WYRM_SEGMENTS; i++) {
-      const seg = new THREE.Group();
-      const scaleTaper = 1 - (i / WYRM_SEGMENTS) * 0.55; // taper toward the tail
-      const body = new THREE.Mesh(geo.segment, this.scaleMat);
-      body.scale.setScalar(scaleTaper);
-      body.castShadow = true;
-      seg.add(body);
-      this.hitFlashMeshes.push(body);
-
-      const spikeMesh = new THREE.Mesh(geo.spike, this.plateMat);
-      spikeMesh.position.y = 0.42 * scaleTaper;
-      spikeMesh.scale.setScalar(scaleTaper);
-      seg.add(spikeMesh);
-      this.hitFlashMeshes.push(spikeMesh);
-
-      this.group.add(seg);
-      this.segments.push(seg);
+    // --- ONE continuous tube body (rebuilt in place every frame) ---
+    // 16 reusable control points; the curve is created once here.
+    this._ctrl = [];
+    for (let i = 0; i < WYRM_CTRL_PTS; i++) {
+      this._ctrl.push(new THREE.Vector3(0, 0, 0));
     }
+    this._curve = new THREE.CatmullRomCurve3(this._ctrl, false, 'catmullrom', 0.5);
+    this.tubeGeo = createTubeGeometry();
+    this.tubeMesh = new THREE.Mesh(this.tubeGeo, this.scaleMat);
+    this.tubeMesh.castShadow = true;
+    this.tubeMesh.frustumCulled = false; // rebuilt every frame; bounds go stale
+    this.group.add(this.tubeMesh);
+    this.hitFlashMeshes.push(this.tubeMesh);
+
+    // --- Dorsal spikes (one per old segment; placed along the curve) ---
+    this.spikes = [];
+    for (let i = 0; i < WYRM_SPIKES; i++) {
+      const spikeMesh = new THREE.Mesh(geo.spike, this.plateMat);
+      spikeMesh.castShadow = true;
+      this.group.add(spikeMesh);
+      this.hitFlashMeshes.push(spikeMesh);
+      this.spikes.push(spikeMesh);
+    }
+
+    // --- Dirt mound at the burrow hole (scene space, world coords) ---
+    this.moundGroup = new THREE.Group();
+    const moundMat = wyrmMoundMaterial();
+    const moundCone = new THREE.Mesh(geo.mound, moundMat);
+    moundCone.position.y = 0.1;
+    this.moundGroup.add(moundCone);
+    const moundRim = new THREE.Mesh(geo.moundRim, moundMat);
+    moundRim.position.y = 0.05;
+    this.moundGroup.add(moundRim);
+    this.moundGroup.visible = false;
+    this.ctx.scene.add(this.moundGroup);
   }
 
   /** Hides/shows the whole wyrm below the surface. */
   _setBuried(buried) {
     this.headGroup.visible = !buried;
-    for (const seg of this.segments) seg.visible = !buried;
+    this.tubeMesh.visible = !buried;
+    this.moundGroup.visible = !buried;
+    for (const spike of this.spikes) spike.visible = !buried;
     this.buried = buried;
   }
 
@@ -1109,6 +1212,7 @@ export class NidhoggWyrm extends EnemyBase {
         if (this.stateTime >= 0.9) {
           // Begin the eruption arc: from the telegraph point toward Thor.
           this.eruptFrom.copy(this.position);
+          this.eruptFromSet = true;
           _tmpA.set(
             player.position.x - this.position.x,
             0,
@@ -1120,9 +1224,6 @@ export class NidhoggWyrm extends EnemyBase {
           this.state = 'erupting';
           this.stateTime = 0;
           this._setBuried(false);
-          // Reset the path so the body streams out of the hole.
-          this.path.length = 0;
-          this.pathAccum = 0;
           if (this.ctx.effects) {
             _tmpA.copy(this.eruptFrom);
             _tmpA.y += 0.3;
@@ -1221,67 +1322,150 @@ export class NidhoggWyrm extends EnemyBase {
 
     // Head world position (group-local; group sits at this.position).
     this.headGroup.position.set(0, this.height * 0.55, 0.6);
+    this._bodyTime += dt;
+    this._frameCount++;
 
-    // Record the head's world position into the path history.
-    _tmpA.set(
-      this.position.x + this.headGroup.position.x,
-      this.position.y,
-      this.position.z + this.headGroup.position.z
-    );
-    if (this.path.length === 0) {
-      this.path.push(new THREE.Vector3().copy(_tmpA));
-      this._lastPathX = _tmpA.x;
-      this._lastPathZ = _tmpA.z;
+    // --- Rebuild the continuous tube body (world space -> group-local) ---
+    // P0 = head world position.
+    this.headGroup.getWorldPosition(_wyrmP0);
+
+    // HOLE = eruption point (or current position if never erupted).
+    if (this.eruptFromSet) {
+      _wyrmHole.copy(this.eruptFrom);
     } else {
-      const dx = _tmpA.x - this._lastPathX;
-      const dz = _tmpA.z - this._lastPathZ;
-      this.pathAccum += Math.sqrt(dx * dx + dz * dz);
-      this._lastPathX = _tmpA.x;
-      this._lastPathZ = _tmpA.z;
-      while (this.pathAccum >= this.pathSpacing) {
-        this.pathAccum -= this.pathSpacing;
-        this.path.unshift(new THREE.Vector3().copy(_tmpA));
-      }
-      const maxLen = WYRM_SEGMENTS * Math.ceil(WYRM_SEG_SPACING / this.pathSpacing) + 4;
-      if (this.path.length > maxLen) this.path.length = maxLen;
+      _wyrmHole.copy(this.position);
+    }
+    const holeGroundY = this.ctx.world
+      ? this.ctx.world.getHeight(_wyrmHole.x, _wyrmHole.z)
+      : _wyrmHole.y;
+
+    // BELOW = below the hole; the body always arches out of the burrow.
+    _wyrmBelow.set(_wyrmHole.x, holeGroundY - 3.0, _wyrmHole.z);
+
+    // C = midpoint of P0/BELOW raised +2.2 m and pushed 1.2 m backwards
+    // (away from Thor) — the arch bulges behind the head.
+    _wyrmC.addVectors(_wyrmP0, _wyrmBelow).multiplyScalar(0.5);
+    _wyrmC.y += 2.2;
+    const player = this.ctx.player;
+    if (player && player.position) {
+      _wyrmDir.set(_wyrmP0.x - player.position.x, 0, _wyrmP0.z - player.position.z);
+      const len = _wyrmDir.length();
+      if (len > 0.001) _wyrmC.addScaledVector(_wyrmDir, 1.2 / len);
     }
 
-    // Trail the body along the path (segments live in group-local space).
-    const idxPerSeg = Math.max(1, Math.round(WYRM_SEG_SPACING / this.pathSpacing));
+    // Quadratic arch P0 -> BELOW with sinuous lateral offset.
+    const time = this._bodyTime;
+    for (let k = 1; k < WYRM_CTRL_PTS; k++) {
+      const u = k / (WYRM_CTRL_PTS - 1);
+      const w0 = (1 - u) * (1 - u);
+      const w1 = 2 * (1 - u) * u;
+      const w2 = u * u;
+      _wyrmPt.set(
+        w0 * _wyrmP0.x + w1 * _wyrmC.x + w2 * _wyrmBelow.x,
+        w0 * _wyrmP0.y + w1 * _wyrmC.y + w2 * _wyrmBelow.y,
+        w0 * _wyrmP0.z + w1 * _wyrmC.z + w2 * _wyrmBelow.z
+      );
+      // Lateral offset perpendicular to the body (horizontal).
+      _wyrmDir.set(_wyrmBelow.x - _wyrmP0.x, 0, _wyrmBelow.z - _wyrmP0.z);
+      const dl = _wyrmDir.length();
+      if (dl > 0.001) {
+        const off = Math.sin(time * 3 + k * 0.8) * 0.35 * Math.sin(Math.PI * u);
+        _wyrmPt.x += (-_wyrmDir.z / dl) * off;
+        _wyrmPt.z += (_wyrmDir.x / dl) * off;
+      }
+      this._ctrl[k].copy(_wyrmPt);
+    }
+    this._ctrl[0].copy(_wyrmP0);
+
+    // World -> group-local (group only rotates around Y and translates).
     const yaw = this.group.rotation.y;
     const cosY = Math.cos(yaw);
     const sinY = Math.sin(yaw);
-    for (let i = 0; i < this.segments.length; i++) {
-      const seg = this.segments[i];
-      const p = this.path[(i + 1) * idxPerSeg];
-      if (p) {
-        // World -> group-local (group only rotates around Y and translates).
-        const lx = p.x - this.position.x;
-        const lz = p.z - this.position.z;
-        _tmpB.set(lx * cosY - lz * sinY, p.y - this.position.y, lx * sinY + lz * cosY);
-        seg.position.lerp(_tmpB, 0.55);
-      } else {
-        // Not enough travelled path yet (it barely moves while erupting /
-        // exposed): arc the body back and DOWN into its burrow so the wyrm
-        // reads as a serpent bursting out of the earth, never a bunched ball.
-        const k = i + 1;
-        _tmpB.set(
-          Math.sin(this.stateTime * 3 + i * 0.7) * 0.35 * Math.min(1, k / 3),
-          this.headGroup.position.y - k * 0.34,
-          this.headGroup.position.z - 0.35 - k * WYRM_SEG_SPACING * 0.62
-        );
-        seg.position.lerp(_tmpB, 0.35);
-      }
-      // Face the previous point (head or previous segment).
-      const prev = i === 0 ? this.headGroup.position : this.segments[i - 1].position;
-      const dx = prev.x - seg.position.x;
-      const dz = prev.z - seg.position.z;
-      if (dx * dx + dz * dz > 0.0001) {
-        seg.rotation.y = Math.atan2(dx, dz);
-      }
-      // Sinuous coil: gentle vertical undulation.
-      seg.position.y += Math.sin(this.stateTime * 4 + i * 0.8) * 0.015;
+    for (let i = 0; i < WYRM_CTRL_PTS; i++) {
+      const p = this._ctrl[i];
+      const lx = p.x - this.position.x;
+      const lz = p.z - this.position.z;
+      p.set(lx * cosY - lz * sinY, p.y - this.position.y, lx * sinY + lz * cosY);
     }
+
+    // Rebuild the tube vertices in place (no allocation).
+    const posAttr = this.tubeGeo.attributes.position;
+    const norAttr = this.tubeGeo.attributes.normal;
+    const posArr = posAttr.array;
+    const norArr = norAttr.array;
+    for (let j = 0; j < TUBE_SEGS; j++) {
+      const t = j / (TUBE_SEGS - 1);
+      this._curve.getPointAt(t, _wyrmPt);
+      this._curve.getTangentAt(t, _wyrmTan);
+      // Stable frame: normal = normalize(cross(tangent, worldUp)), fallback X.
+      _wyrmNor.crossVectors(_wyrmTan, _wyrmUp);
+      if (_wyrmNor.lengthSq() < 1e-8) _wyrmNor.set(1, 0, 0);
+      else _wyrmNor.normalize();
+      _wyrmBin.crossVectors(_wyrmNor, _wyrmTan).normalize();
+      // Thick near the head, tapering tail.
+      const radius = 0.62 * (1 - 0.6 * t);
+      const base = j * TUBE_RADIAL * 3;
+      for (let i = 0; i < TUBE_RADIAL; i++) {
+        const a = (i / TUBE_RADIAL) * Math.PI * 2;
+        const ca = Math.cos(a);
+        const sa = Math.sin(a);
+        // Bumpy scales: radial direction with a 3-lobe ripple.
+        _wyrmRad.set(
+          ca * _wyrmNor.x + sa * _wyrmBin.x,
+          ca * _wyrmNor.y + sa * _wyrmBin.y,
+          ca * _wyrmNor.z + sa * _wyrmBin.z
+        );
+        const r = radius * (1 + 0.08 * Math.sin(a * 3));
+        const o = base + i * 3;
+        posArr[o] = _wyrmPt.x + _wyrmRad.x * r;
+        posArr[o + 1] = _wyrmPt.y + _wyrmRad.y * r;
+        posArr[o + 2] = _wyrmPt.z + _wyrmRad.z * r;
+        norArr[o] = _wyrmRad.x;
+        norArr[o + 1] = _wyrmRad.y;
+        norArr[o + 2] = _wyrmRad.z;
+      }
+    }
+    posAttr.needsUpdate = true;
+    norAttr.needsUpdate = true;
+    if (this._frameCount % 10 === 0) {
+      this.tubeGeo.computeBoundingSphere();
+    }
+
+    // --- Dorsal spikes along the curve (group-local) ---
+    const n = this.spikes.length;
+    for (let i = 0; i < n; i++) {
+      const t = (i + 1) / (n + 1);
+      this._curve.getPointAt(t, _wyrmPt);
+      this._curve.getTangentAt(t, _wyrmTan);
+      _wyrmNor.crossVectors(_wyrmTan, _wyrmUp);
+      if (_wyrmNor.lengthSq() < 1e-8) _wyrmNor.set(1, 0, 0);
+      else _wyrmNor.normalize();
+      _wyrmBin.crossVectors(_wyrmNor, _wyrmTan).normalize();
+      // Pick the frame-up direction (the one with positive world Y).
+      if (_wyrmBin.y < 0) _wyrmBin.negate();
+      const radius = 0.62 * (1 - 0.6 * t);
+      const spike = this.spikes[i];
+      spike.position.copy(_wyrmPt).addScaledVector(_wyrmBin, radius * 0.9);
+      // Orient along the tangent: lookAt the next point on the curve.
+      // (lookAt takes a WORLD-space target; the spike lives in group-local
+      // space, so convert the local target back to world first.)
+      const t2 = Math.min(1, t + 0.05);
+      this._curve.getPointAt(t2, _wyrmLook);
+      const ldx = _wyrmLook.x - spike.position.x;
+      const ldz = _wyrmLook.z - spike.position.z;
+      if (ldx * ldx + ldz * ldz + (_wyrmLook.y - spike.position.y) * (_wyrmLook.y - spike.position.y) < 1e-6) {
+        _wyrmLook.copy(spike.position).add(_wyrmTan);
+      }
+      const wlx = _wyrmLook.x * cosY + _wyrmLook.z * sinY + this.position.x;
+      const wlz = -_wyrmLook.x * sinY + _wyrmLook.z * cosY + this.position.z;
+      const wly = _wyrmLook.y + this.position.y;
+      spike.lookAt(wlx, wly, wlz);
+      spike.rotateX(Math.PI / 2); // cone +Y -> curve tangent (+Z)
+      spike.scale.setScalar(Math.max(0.35, radius / 0.62));
+    }
+
+    // --- Dirt mound at the hole (world space) ---
+    this.moundGroup.position.set(_wyrmHole.x, holeGroundY + 0.02, _wyrmHole.z);
 
     // Jaw snap animation while exposed (opens when about to bite).
     if (this.state === 'exposed') {
@@ -1311,8 +1495,19 @@ export class NidhoggWyrm extends EnemyBase {
   }
 
   dispose() {
-    // All geometries are module-level shared: null them out so the base
-    // dispose traversal skips them (materials are per-instance and disposed).
+    // The dirt mound lives in the scene (not under this.group): remove it
+    // explicitly before the base traversal.
+    if (this.moundGroup && this.moundGroup.parent) {
+      this.moundGroup.parent.remove(this.moundGroup);
+    }
+    // The tube geometry is per-instance (rebuilt every frame): dispose it.
+    if (this.tubeGeo) {
+      this.tubeGeo.dispose();
+      this.tubeGeo = null;
+    }
+    // All remaining geometries are module-level shared: null them out so the
+    // base dispose traversal skips them (materials are per-instance and
+    // disposed by the base traversal).
     this.group.traverse((obj) => {
       if (obj.geometry) obj.geometry = null;
     });
