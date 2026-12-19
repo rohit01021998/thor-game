@@ -34,10 +34,17 @@ const RETURN_SPEED_MIN = 20;     // m/s at start of return
 const RETURN_SPEED_MAX = 55;     // m/s at end of return
 const CATCH_RADIUS = 1.0;        // attach distance to the hand socket
 const HIT_RADIUS = 1.6;          // enemy hit radius around the hammer
-const HIT_DAMAGE_FLYING = 35;
-const HIT_DAMAGE_RETURNING = 28;
+// SPEC4: hammer throw damage ×2 and the hammer PIERCES (keeps flying through
+// enemies, hitting each once per throw).
+const HIT_DAMAGE_FLYING = 70;    // 35 × 2
+const HIT_DAMAGE_RETURNING = 56; // 28 × 2
 const HIT_KNOCKBACK = 10;
 const HIT_STUN = 0.6;
+// SPEC4: each hit arcs a small lightning bolt to the nearest other enemy
+// within 6 m for 25 damage.
+const ARC_RANGE = 6;
+const ARC_DAMAGE = 25;
+const ARC_STUN = 0.3;
 const SPIN_RATE = 26;            // rad/s around local X while airborne
 const SPARK_INTERVAL = 0.06;     // seconds between tiny electric sparks
 const SPIN_SOUND_INTERVAL = 0.15;// seconds between 'hammerSpin' loops
@@ -100,7 +107,7 @@ export class Hammer {
     this.returnSpeed = RETURN_SPEED_MIN;
     this.curveSign = 1;                      // random side for the return curve
     this.returnTime = 0;                     // seconds since the return leg began
-    this.hitSet = new Set();                 // enemies hit this leg (once each)
+    this.hitSet = new Set();                 // enemies hit this THROW (once each — pierce)
 
     /* --- timers --- */
     this.sparkTimer = 0;
@@ -464,6 +471,53 @@ export class Hammer {
         this.ctx.effects.sparks(_tmpA, 0x9fd8ff, 18, 8);
       }
       if (this.ctx.audio) this.ctx.audio.play('hit', { position: e.position });
+
+      // SPEC4: each hit arcs a small lightning bolt to the nearest OTHER
+      // enemy within 6 m for 25 damage.
+      this._arcToNearest(e);
+    }
+  }
+
+  /**
+   * Chain arc from a struck enemy to the nearest other enemy within ARC_RANGE
+   * (25 damage). The struck enemy is never re-arc'd-to this frame.
+   */
+  _arcToNearest(struck) {
+    const enemies = this.ctx.enemies;
+    if (!enemies || !enemies.getInRadius) return;
+
+    let target = null;
+    let bestDist = Infinity;
+    const near = enemies.getInRadius(struck.position, ARC_RANGE);
+    for (const e of near) {
+      if (!e || !e.alive || e === struck) continue;
+      _tmpC.copy(e.position).sub(struck.position);
+      _tmpC.y = 0;
+      const d = _tmpC.length();
+      if (d < bestDist) {
+        bestDist = d;
+        target = e;
+      }
+    }
+    if (!target) return;
+
+    // Arc endpoints: chest heights of both enemies.
+    _tmpA.copy(struck.position);
+    _tmpA.y += struck.height * 0.6;
+    _tmpB.copy(target.position);
+    _tmpB.y += target.height * 0.6;
+    if (this.ctx.effects) {
+      this.ctx.effects.lightningBolt(_tmpA, _tmpB, {
+        color: 0x9fd8ff, width: 0.1, duration: 0.22, branches: 2
+      });
+      this.ctx.effects.sparks(_tmpB, 0x9fd8ff, 10, 6);
+    }
+    target.takeDamage(ARC_DAMAGE, { stun: ARC_STUN, source: 'hammer' });
+    if (this.ctx.player && this.ctx.player.registerHit) {
+      this.ctx.player.registerHit(ARC_DAMAGE);
+    }
+    if (this.ctx.audio) {
+      this.ctx.audio.play('lightning', { position: target.position, volume: 0.4 });
     }
   }
 
@@ -690,7 +744,8 @@ export class Hammer {
     this.flightTime = 0;
     this.flightDistance = 0;
     this.returnTime = 0;
-    this.hitSet.clear(); // each enemy may be hit again on the return leg
+    // SPEC4: the hammer pierces — hitSet is NOT cleared here, so each enemy
+    // is hit at most once per throw (flight + return leg combined).
   }
 
   /** Point the hammer so its head leads along the velocity (handle behind). */

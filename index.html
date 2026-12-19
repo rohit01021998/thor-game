@@ -104,6 +104,15 @@
     0%, 100% { box-shadow: inset 0 0 160px 50px rgba(160, 10, 10, 0.45); }
     50%      { box-shadow: inset 0 0 220px 80px rgba(190, 15, 15, 0.65); }
   }
+  /* Godstorm (SPEC4): subtle blue screen vignette while the ability is active. */
+  #vignette.godstorm {
+    box-shadow: inset 0 0 170px 55px rgba(70, 140, 255, 0.38);
+    animation: godstormPulse 1.6s ease-in-out infinite;
+  }
+  @keyframes godstormPulse {
+    0%, 100% { box-shadow: inset 0 0 150px 45px rgba(70, 140, 255, 0.30); }
+    50%      { box-shadow: inset 0 0 200px 70px rgba(110, 175, 255, 0.45); }
+  }
 
   /* ============ HUD WRAPPER ============ */
   #hud {
@@ -1072,6 +1081,12 @@
       <div class="ab-name">Dodge Roll</div>
       <div class="ab-cd"></div>
     </div>
+    <div class="ability" data-key="F">
+      <div class="ab-key">F</div>
+      <div class="ab-icon">🌩</div>
+      <div class="ab-name">Godstorm</div>
+      <div class="ab-cd"></div>
+    </div>
   </div>
   <div id="hammer-status">Mjölnir in hand</div>
 </div>
@@ -1119,6 +1134,7 @@
       <tr><td>E</td><td>Lightning Call — bolts strike nearby foes</td></tr>
       <tr><td>Q</td><td>Thunder Slam — shattering leap smash</td></tr>
       <tr><td>R</td><td>Wrath of Asgard — ultimate storm (full thunder)</td></tr>
+      <tr><td>F</td><td>Godstorm — become the storm itself (50 thunder)</td></tr>
       <tr><td>C</td><td>Dodge Roll</td></tr>
       <tr><td>Esc</td><td>Pause</td></tr>
     </table>
@@ -1132,6 +1148,7 @@
       <tr><td>ᛉ LIGHTNING</td><td>Lightning Call — bolts strike nearby foes</td></tr>
       <tr><td>ᛟ SLAM</td><td>Thunder Slam — shattering leap smash</td></tr>
       <tr><td>ᚦ WRATH</td><td>Wrath of Asgard — ultimate storm (full thunder)</td></tr>
+      <tr><td>ᛊ GODSTORM</td><td>Godstorm — become the storm itself (50 thunder)</td></tr>
       <tr><td>ᛋ SPRINT</td><td>Tap to toggle sprint</td></tr>
       <tr><td>⏸ (top right)</td><td>Pause</td></tr>
     </table>

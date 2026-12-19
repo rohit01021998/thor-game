@@ -26,6 +26,7 @@ import { loadMjolnirAssets } from './entities/mjolnir.js';
 import { loadRigAssets } from './entities/rigFactory.js';
 import { loadBossAssets, getBossHeartLight, Hrungnir } from './entities/boss.js';
 import { Draugr, FrostWolf, FrostGiant } from './entities/enemies.js';
+import { ShadowWraith, MuspelBrute, NidhoggWyrm } from './entities/enemies2.js';
 import { TouchControls } from './ui/touch.js';
 
 // ---------------------------------------------------------------------------
@@ -48,6 +49,7 @@ const WAVES = [
     composition: [
       { type: 'draugr', count: 5 },
       { type: 'wolf', count: 5 },
+      { type: 'wraith', count: 2 },
     ],
   },
   {
@@ -58,6 +60,8 @@ const WAVES = [
       { type: 'draugr', count: 6 },
       { type: 'wolf', count: 4 },
       { type: 'giant', count: 2 },
+      { type: 'wyrm', count: 1 },
+      { type: 'wraith', count: 2 },
     ],
   },
   {
@@ -68,6 +72,9 @@ const WAVES = [
       { type: 'draugr', count: 8 },
       { type: 'wolf', count: 6 },
       { type: 'giant', count: 3 },
+      { type: 'brute', count: 2 },
+      { type: 'wyrm', count: 1 },
+      { type: 'wraith', count: 3 },
     ],
   },
   {
@@ -759,7 +766,8 @@ function init() {
     setLoadText('Summoning the dead...');
     getBossHeartLight(ctx.scene);
     try {
-      const warm = [new Draugr(ctx), new FrostWolf(ctx), new FrostGiant(ctx), new Hrungnir(ctx)];
+      const warm = [new Draugr(ctx), new FrostWolf(ctx), new FrostGiant(ctx), new Hrungnir(ctx),
+        new ShadowWraith(ctx), new MuspelBrute(ctx), new NidhoggWyrm(ctx)];
       // Place them in view (the loading screen covers the canvas) so one real
       // render also compiles their shadow-pass shader variants.
       const fwd = new THREE.Vector3(); ctx.camera.getWorldDirection(fwd); fwd.y = 0; fwd.normalize();

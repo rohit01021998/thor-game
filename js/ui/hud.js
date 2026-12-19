@@ -115,6 +115,7 @@ export class HUD {
     this._lastCombo = -1;
     this._lastHammerHeld = null;
     this._lowHpApplied = false;
+    this._godstormApplied = false;
     this._time = 0;
 
     // Start with the HUD hidden behind the loading screen.
@@ -290,7 +291,7 @@ export class HUD {
     if (full) this.thunderBar.classList.add('full');
     else this.thunderBar.classList.remove('full');
     this.thunderText.textContent = full
-      ? (this.isTouch ? 'THUNDER — WRATH READY' : 'THUNDER — R READY')
+      ? (this.isTouch ? 'THUNDER — WRATH / GODSTORM READY' : 'THUNDER — R / F READY')
       : `THUNDER ${Math.floor(thFrac * 100)}`;
   }
 
@@ -425,6 +426,13 @@ export class HUD {
       this._lowHpApplied = low;
       if (low) this.vignette.classList.add('low-hp');
       else this.vignette.classList.remove('low-hp');
+    }
+    // Godstorm (SPEC4): subtle blue screen vignette while active.
+    const storm = !!player.godstormActive;
+    if (storm !== this._godstormApplied) {
+      this._godstormApplied = storm;
+      if (storm) this.vignette.classList.add('godstorm');
+      else this.vignette.classList.remove('godstorm');
     }
   }
 

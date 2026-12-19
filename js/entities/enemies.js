@@ -16,6 +16,7 @@ import {
 } from './enemyBase.js';
 import { Hrungnir } from './boss.js';
 import { createRig, rigAssetsReady } from './rigFactory.js';
+import { ShadowWraith, MuspelBrute, NidhoggWyrm } from './enemies2.js';
 
 // ---------------------------------------------------------------------------
 // Shared constants & reused temporaries (avoid per-frame allocations).
@@ -1607,7 +1608,7 @@ export class EnemyManager {
   /**
    * Creates an enemy of the given type at the given position with a
    * rise-from-ground spawn effect. Invulnerable while rising.
-   * @param {'draugr'|'wolf'|'giant'|'boss'} type
+   * @param {'draugr'|'wolf'|'giant'|'wraith'|'brute'|'wyrm'|'boss'} type
    * @param {THREE.Vector3} position
    * @returns {EnemyBase}
    */
@@ -1623,6 +1624,12 @@ export class EnemyManager {
       enemy = new FrostWolf(this.ctx);
     } else if (type === 'giant') {
       enemy = new FrostGiant(this.ctx);
+    } else if (type === 'wraith') {
+      enemy = new ShadowWraith(this.ctx);
+    } else if (type === 'brute') {
+      enemy = new MuspelBrute(this.ctx);
+    } else if (type === 'wyrm') {
+      enemy = new NidhoggWyrm(this.ctx);
     } else {
       enemy = new Draugr(this.ctx);
     }

@@ -28,6 +28,7 @@ const BUTTONS = [
   { id: 'lightning', label: 'LIGHTNING', glyph: 'ᛉ', size: 64, code: 'KeyE', ability: 'E' },
   { id: 'slam',      label: 'SLAM',      glyph: 'ᛟ', size: 64, code: 'KeyQ', ability: 'Q' },
   { id: 'wrath',     label: 'WRATH',     glyph: 'ᚦ', size: 64, code: 'KeyR', ability: 'R' },
+  { id: 'godstorm',  label: 'GODSTORM',  glyph: 'ᛊ', size: 64, code: 'KeyF', ability: 'F' },
 ];
 
 export class TouchControls {
@@ -146,11 +147,11 @@ export class TouchControls {
     const cluster = document.createElement('div');
     cluster.id = 'touch-buttons';
     // Layout (landscape phone):
-    //   row 1:            [WRATH] [SLAM] [LIGHTNING]
+    //   row 1:      [GODSTORM] [WRATH] [SLAM] [LIGHTNING]
     //   row 2:       [JUMP] [DODGE]
     //   row 3 (bottom): [THROW] [ATTACK big]
     const rows = [
-      ['wrath', 'slam', 'lightning'],
+      ['godstorm', 'wrath', 'slam', 'lightning'],
       ['jump', 'dodge'],
       ['throw', 'attack'],
     ];
@@ -411,6 +412,7 @@ export class TouchControls {
       input.releaseVirtual('KeyE');
       input.releaseVirtual('KeyQ');
       input.releaseVirtual('KeyR');
+      input.releaseVirtual('KeyF');
       input.virtualMouse(0, false);
       input.virtualMouse(2, false);
       input.moveAxis.x = 0;

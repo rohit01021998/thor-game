@@ -1461,6 +1461,11 @@ export class World {
     const meshes = [];
     for (let gi = 0; gi < geos.length; gi++) {
       const { geo, mat: srcMat, baseScale } = geos[gi];
+      // Real horizontal footprint of this rock geometry (model units), used to
+      // size colliders to what is actually visible.
+      if (!geo.boundingBox) geo.computeBoundingBox();
+      const bb = geo.boundingBox;
+      const footR = ((bb.max.x - bb.min.x) + (bb.max.z - bb.min.z)) * 0.25;
       const count = Math.min(perGeo, TOTAL - meshes.reduce((a, m) => a + m.count, 0));
       if (count <= 0) break;
       // Clone the photo-scanned material so its maps (base color, normal,
@@ -1501,9 +1506,10 @@ export class World {
         rockColor.setRGB(v, v * (0.98 + rnd() * 0.02), v * (0.96 + rnd() * 0.04));
         inst.setColorAt(placed, rockColor);
 
-        // Big rocks get colliders (approximate world radius).
-        const worldR = s * 0.9;
-        if (worldR > 1.0) this.colliders.push({ x, z, r: worldR * 0.75 });
+        // Big rocks get colliders matching their visible footprint (the old
+        // s*0.9 estimate made invisible walls up to 15 m wide on boulders).
+        const worldR = s * footR * 0.85;
+        if (worldR > 0.7) this.colliders.push({ x, z, r: worldR });
         placed++;
       }
       inst.count = placed;

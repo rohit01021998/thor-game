@@ -31,13 +31,14 @@ const CAM_SHOULDER_OFFSET = 0.6;
 const CAM_FOV_BASE = 60;
 const CAM_FOV_SPRINT = 66;
 
-// Melee combo (hammer)
+// Melee combo (hammer). SPEC4: melee damage ×1.7 (attack3 pinned to 70).
+const MELEE_DAMAGE_MULT = 1.7;
 const ATTACK_DATA = [
-  { action: 'attack1', duration: 0.42, damage: 18, range: 3.2, angle: 100, knockback: 6 },
-  { action: 'attack2', duration: 0.42, damage: 22, range: 3.2, angle: 100, knockback: 6 },
-  { action: 'attack3', duration: 0.70, damage: 40, range: 4.0, angle: 100, knockback: 14 }
+  { action: 'attack1', duration: 0.42, damage: Math.round(18 * MELEE_DAMAGE_MULT), range: 3.2, angle: 100, knockback: 6 },
+  { action: 'attack2', duration: 0.42, damage: Math.round(22 * MELEE_DAMAGE_MULT), range: 3.2, angle: 100, knockback: 6 },
+  { action: 'attack3', duration: 0.70, damage: 70, range: 4.0, angle: 100, knockback: 14 }
 ];
-const PUNCH_DATA = { action: 'attack1', duration: 0.36, damage: 8, range: 2.2, angle: 100, knockback: 5 };
+const PUNCH_DATA = { action: 'attack1', duration: 0.36, damage: Math.round(8 * MELEE_DAMAGE_MULT), range: 2.2, angle: 100, knockback: 5 };
 const HIT_FRAME = 0.45;              // actionT where melee damage lands
 const COMBO_WINDOW = 0.65;           // seconds after an attack starts to queue the next
 const COMBO_QUEUE_FROM = 0.30;       // earliest actionT that accepts a combo queue
@@ -48,11 +49,29 @@ const THROW_RELEASE_T = 0.5;
 const THROW_RAY_LENGTH = 60;
 const THROW_AIM_RADIUS = 2.5;
 
-// Abilities
-const LIGHTNING = { cost: 30, cooldown: 6, strikeDelay: 0.35, duration: 1.1, range: 28, maxTargets: 6, damage: 45, stun: 1.0 };
-const SLAM = { cost: 25, cooldown: 8, jumpVy: 13, radius: 9, damage: 55, minFalloff: 0.5, knockback: 18, stun: 1.2 };
-const ULTIMATE = { duration: 5, height: 6, boltInterval: 0.25, boltRange: 35, boltDamage: 60, finalRadius: 14, finalDamage: 80 };
+// Abilities (SPEC4 buffs)
+const LIGHTNING = {
+  cost: 25, cooldown: 4, strikeDelay: 0.35, duration: 1.1, range: 28,
+  maxTargets: 10, damage: 90, stun: 1.0,
+  chainRange: 7, chainMaxTargets: 2, chainDamageMult: 0.5
+};
+const SLAM = { cost: 25, cooldown: 6, jumpVy: 13, radius: 12, damage: 120, minFalloff: 0.5, knockback: 18, stun: 1.2 };
+const ULTIMATE = { duration: 5, height: 6, boltInterval: 0.25, boltRange: 35, boltDamage: 120, finalRadius: 20, finalDamage: 220 };
 const DODGE = { cost: 25, cooldown: 0.6, duration: 0.45, speed: 16 };
+
+// Combo finisher (SPEC4): attack3 also releases a thunder shockwave.
+const FINISHER = { radius: 5, damage: 35, knockback: 12 };
+
+// Godstorm (SPEC4 Part B item 4): Thor, God of Thunder.
+const GODSTORM = {
+  cost: 50, cooldown: 25, duration: 12,
+  auraInterval: 0.4,        // electricAura refresh period
+  sparkInterval: 0.12,      // crackling sparks at the hammer
+  arcInterval: 0.45,        // lightning arc period
+  arcRange: 12, arcDamage: 40, arcStun: 0.3,
+  speedMult: 1.35, meleeMult: 1.6, damageTakenMult: 0.4,
+  activationShockwaveRadius: 10, activationDamage: 60, activationKnockback: 14
+};
 
 // Misc
 const THUNDER_DECAY = 1;             // per second out of combat
@@ -60,6 +79,7 @@ const THUNDER_COMBAT_DELAY = 6;      // seconds without a hit before decay resum
 const COMBO_RESET_TIME = 3;          // comboHits reset window
 const POST_HIT_INVULN = 0.5;
 const DEATH_REPORT_DELAY = 2;
+const THUNDER_GAIN_MULT = 1.5;       // SPEC4: thunder gain from hits ×1.5
 
 /* Reusable temporaries (avoid per-frame allocation). */
 const _tmpA = new THREE.Vector3();
@@ -140,6 +160,15 @@ export class Player {
     this.cdLightning = 0;
     this.cdSlam = 0;
     this.cdDodge = 0;
+    this.cdGodstorm = 0;
+
+    /* ---------------- godstorm bookkeeping ---------------- */
+    this.godstormActive = false;
+    this.godstormT = 0;
+    this.godstormAuraTimer = 0;
+    this.godstormSparkTimer = 0;
+    this.godstormArcTimer = 0;
+    this._eyeGlowMeshes = null;      // lazily created emissive eye spheres
 
     /* ---------------- stamina bookkeeping ---------------- */
     this.staminaRegenDelay = 0;
@@ -213,6 +242,13 @@ export class Player {
     this.cdLightning = 0;
     this.cdSlam = 0;
     this.cdDodge = 0;
+    this.cdGodstorm = 0;
+    this.godstormActive = false;
+    this.godstormT = 0;
+    this.godstormAuraTimer = 0;
+    this.godstormSparkTimer = 0;
+    this.godstormArcTimer = 0;
+    this._hideGodstormEyes();
     this.staminaRegenDelay = 0;
     this.sprinting = false;
     this.grounded = true;
@@ -242,6 +278,7 @@ export class Player {
     this.cdLightning = Math.max(0, this.cdLightning - dt);
     this.cdSlam = Math.max(0, this.cdSlam - dt);
     this.cdDodge = Math.max(0, this.cdDodge - dt);
+    this.cdGodstorm = Math.max(0, this.cdGodstorm - dt);
     this.invulnTimer = Math.max(0, this.invulnTimer - dt);
 
     // Combo chain reset.
@@ -271,6 +308,7 @@ export class Player {
     this._updateMovement(dt);
     this._updatePhysics(dt);
     this._updateUltimate(dt);
+    this._updateGodstorm(dt);
     this._pushOutOfEnemies();
     this._updateGlow(dt);
     this._animate(dt);
@@ -353,6 +391,9 @@ export class Player {
     if (!this.alive) return;
     if (this.invulnTimer > 0 || this.ultimateActive || this.dodgeInvuln) return;
 
+    // Godstorm: incoming damage ×0.4 (SPEC4).
+    if (this.godstormActive) amount *= GODSTORM.damageTakenMult;
+
     this.hp -= amount;
     this.timeSinceHit = 0;
 
@@ -407,7 +448,7 @@ export class Player {
    * advances the combo chain counter shown by the HUD.
    */
   registerHit(damage) {
-    this.addThunder(damage * 0.25);
+    this.addThunder(damage * 0.25 * THUNDER_GAIN_MULT);
     this.comboHits++;
     this.comboTimer = COMBO_RESET_TIME;
     this.timeSinceHit = 0;
@@ -467,6 +508,16 @@ export class Player {
                this.stamina >= DODGE.cost &&
                (this.action === 'none' || this._isAttack(this.action)) &&
                !this.ultimateActive
+      },
+      {
+        key: 'F',
+        name: 'Godstorm',
+        cost: GODSTORM.cost,
+        cdFrac: this.cdGodstorm / GODSTORM.cooldown,
+        ready: this.alive && this.cdGodstorm <= 0 &&
+               this.thunder >= GODSTORM.cost &&
+               this.action === 'none' && !this.ultimateActive &&
+               !this.godstormActive
       }
     ];
   }
@@ -614,6 +665,11 @@ export class Player {
       this._tryDodge();
     }
 
+    // --- F: Godstorm ---
+    if (input.wasPressed('KeyF')) {
+      this._tryGodstorm();
+    }
+
     // --- Space: jump ---
     if (input.wasPressed('Space') && this.grounded && this.action === 'none' && !this.ultimateActive) {
       this.velocity.y = JUMP_VELOCITY;
@@ -638,7 +694,11 @@ export class Player {
   _executeMeleeHit() {
     const held = this.hammerHeld;
     const index = clamp(this.currentAttackIndex, 0, 2);
-    const data = held ? ATTACK_DATA[index] : PUNCH_DATA;
+    const baseData = held ? ATTACK_DATA[index] : PUNCH_DATA;
+    // Godstorm: melee damage ×1.6 (SPEC4).
+    const data = this.godstormActive
+      ? { ...baseData, damage: baseData.damage * GODSTORM.meleeMult }
+      : baseData;
     const enemies = this.ctx.enemies;
     if (!enemies) return;
 
@@ -693,6 +753,38 @@ export class Player {
       this.ctx.effects.shockwave(_tmpC, 4, 0x88ccff, 0.5);
       this.ctx.effects.sparks(_tmpC, 0xbfe6ff, 20, 9);
       this.ctx.effects.shake(0.25, 0.25);
+      // Combo finisher (SPEC4): a thunder shockwave damages every enemy in
+      // radius 5 around Thor (35 damage + knockback), on top of the cone hit.
+      this._finisherShockwave();
+    }
+  }
+
+  /** Thunder shockwave released by the attack3 combo finisher. */
+  _finisherShockwave() {
+    const ctx = this.ctx;
+    const enemies = ctx.enemies;
+    if (!enemies) return;
+
+    const pos = this.position;
+    const groundY = ctx.world.getHeight(pos.x, pos.z);
+    _tmpA.set(pos.x, groundY, pos.z);
+    ctx.effects.shockwave(_tmpA, FINISHER.radius, 0x88ccff, 0.55);
+    ctx.effects.sparks(_tmpA, 0xbfe6ff, 14, 8);
+    ctx.audio.play('lightning', { position: pos, volume: 0.5 });
+
+    const near = enemies.getInRadius(pos, FINISHER.radius);
+    for (const e of near) {
+      if (!e.alive) continue;
+      _tmpB.set(e.position.x - pos.x, 0, e.position.z - pos.z);
+      const len = _tmpB.length();
+      if (len > 1e-4) _tmpB.multiplyScalar(FINISHER.knockback / len);
+      else _tmpB.set(0, 0, 0);
+      e.takeDamage(FINISHER.damage, { knockback: _tmpB, stun: 0.35, source: 'melee' });
+      this.registerHit(FINISHER.damage);
+      ctx.effects.sparks(
+        _tmpC.set(e.position.x, e.position.y + e.height * 0.5, e.position.z),
+        0x9fd8ff, 10, 6
+      );
     }
   }
 
@@ -844,6 +936,7 @@ export class Player {
     }
 
     if (targets.length > 0) {
+      const chainDamage = LIGHTNING.damage * LIGHTNING.chainDamageMult;
       for (const e of targets) {
         if (!e.alive) continue;
         const chestY = e.position.y + e.height * 0.6;
@@ -853,6 +946,26 @@ export class Player {
         e.takeDamage(LIGHTNING.damage, { stun: LIGHTNING.stun, source: 'lightning' });
         this.registerHit(LIGHTNING.damage);
         effects.sparks(_tmpC, 0x9fd8ff, 18, 8);
+
+        // Chain lightning (SPEC4): the bolt arcs from this enemy to up to 2
+        // other enemies within 7 m for 50% damage.
+        const chained = new Set([e]);
+        const around = enemies.getInRadius(e.position, LIGHTNING.chainRange);
+        around.sort((a, b) => horizontalDistance(a.position, e.position) -
+                               horizontalDistance(b.position, e.position));
+        let arcs = 0;
+        for (const other of around) {
+          if (arcs >= LIGHTNING.chainMaxTargets) break;
+          if (!other.alive || chained.has(other)) continue;
+          chained.add(other);
+          arcs++;
+          const otherY = other.position.y + other.height * 0.6;
+          _tmpA.set(other.position.x, otherY, other.position.z);
+          effects.lightningBolt(_tmpC, _tmpA, { color: 0x9fd8ff, width: 0.1, duration: 0.25, branches: 2 });
+          other.takeDamage(chainDamage, { stun: LIGHTNING.stun * 0.5, source: 'lightning' });
+          this.registerHit(chainDamage);
+          effects.sparks(_tmpA, 0x9fd8ff, 10, 6);
+        }
       }
     } else {
       // No enemies: strike 3 random nearby points anyway (feels good).
@@ -1114,6 +1227,176 @@ export class Player {
   }
 
   /* ==========================================================================
+   * Godstorm (SPEC4 Part B item 4) — Thor, God of Thunder
+   * ========================================================================*/
+
+  _tryGodstorm() {
+    if (this.action !== 'none' || this.ultimateActive) return;
+    if (this.cdGodstorm > 0) return;
+    if (this.thunder < GODSTORM.cost) return;
+    if (this.godstormActive) return;
+
+    this.thunder -= GODSTORM.cost;
+    this.cdGodstorm = GODSTORM.cooldown;
+    this.godstormActive = true;
+    this.godstormT = 0;
+    this.godstormAuraTimer = 0;
+    this.godstormSparkTimer = 0;
+    this.godstormArcTimer = 0;
+
+    // Raise the hammer to the sky (reuse the lightning-call pose/animation).
+    this._startAction('lightning', LIGHTNING.duration);
+    this._showGodstormEyes();
+
+    // Activation: a sky bolt strikes Thor himself.
+    const pos = this.position;
+    _tmpA.set(pos.x, pos.y + 2.0, pos.z);
+    this._skyStart(_tmpA, _tmpB);
+    this.ctx.effects.lightningBolt(_tmpB, _tmpA, { color: 0xbfe6ff, width: 0.22, duration: 0.45, branches: 5 });
+    this.ctx.effects.flash('#cfe8ff', 0.35, 0.3);
+    this.ctx.effects.shake(0.5, 0.45);
+    this.ctx.audio.play('ultimate', { position: pos });
+    this.ctx.audio.play('lightning', { position: pos });
+
+    // Activation shockwave: radius 10, 60 damage + knockback.
+    const groundY = this.ctx.world.getHeight(pos.x, pos.z);
+    _tmpA.set(pos.x, groundY, pos.z);
+    this.ctx.effects.shockwave(_tmpA, GODSTORM.activationShockwaveRadius, 0x88ccff, 0.7);
+    const enemies = this.ctx.enemies;
+    if (enemies) {
+      const near = enemies.getInRadius(pos, GODSTORM.activationShockwaveRadius);
+      for (const e of near) {
+        if (!e.alive) continue;
+        _tmpB.set(e.position.x - pos.x, 0, e.position.z - pos.z);
+        const len = _tmpB.length();
+        if (len > 1e-4) _tmpB.multiplyScalar(GODSTORM.activationKnockback / len);
+        else _tmpB.set(0, 0, 0);
+        e.takeDamage(GODSTORM.activationDamage, { knockback: _tmpB, stun: 0.8, source: 'godstorm' });
+        this.registerHit(GODSTORM.activationDamage);
+        this.ctx.effects.sparks(
+          _tmpC.set(e.position.x, e.position.y + e.height * 0.5, e.position.z),
+          0x9fd8ff, 12, 7
+        );
+      }
+    }
+  }
+
+  /** Per-frame godstorm upkeep: aura, hammer sparks, lightning arcs, timer. */
+  _updateGodstorm(dt) {
+    if (!this.godstormActive) return;
+
+    this.godstormT += dt;
+    if (this.godstormT >= GODSTORM.duration) {
+      this.godstormActive = false;
+      this._hideGodstormEyes();
+      return;
+    }
+
+    const ctx = this.ctx;
+    const effects = ctx.effects;
+
+    // Lightning wreath around Thor's model (refreshed every 0.4 s).
+    this.godstormAuraTimer -= dt;
+    if (this.godstormAuraTimer <= 0) {
+      this.godstormAuraTimer = GODSTORM.auraInterval;
+      effects.electricAura(this.group, GODSTORM.auraInterval + 0.1);
+    }
+
+    // Crackling sparks at the hammer head while it is in hand.
+    this.godstormSparkTimer -= dt;
+    if (this.godstormSparkTimer <= 0) {
+      this.godstormSparkTimer = GODSTORM.sparkInterval;
+      if (this.hammerHeld && ctx.hammer && ctx.hammer.mesh) {
+        this.handSocket.getWorldPosition(_tmpA);
+        effects.sparks(_tmpA, 0x9fd8ff, 3, 4);
+      }
+    }
+
+    // Lightning arc: leaps from Thor to the nearest enemy within 12 m.
+    this.godstormArcTimer -= dt;
+    if (this.godstormArcTimer <= 0) {
+      this.godstormArcTimer = GODSTORM.arcInterval;
+      this._godstormArc();
+    }
+  }
+
+  /** One godstorm arc: Thor -> nearest enemy within range (40 dmg, stun 0.3). */
+  _godstormArc() {
+    const ctx = this.ctx;
+    const effects = ctx.effects;
+    const enemies = ctx.enemies;
+
+    // Thor's chest as the arc origin.
+    _tmpA.set(this.position.x, this.position.y + 1.6, this.position.z);
+
+    let target = null;
+    if (enemies) {
+      const near = enemies.getInRadius(this.position, GODSTORM.arcRange);
+      let bestDist = Infinity;
+      for (const e of near) {
+        if (!e.alive) continue;
+        const d = horizontalDistance(e.position, this.position);
+        if (d < bestDist) {
+          bestDist = d;
+          target = e;
+        }
+      }
+    }
+
+    if (target) {
+      _tmpB.set(target.position.x, target.position.y + target.height * 0.6, target.position.z);
+      effects.lightningBolt(_tmpA, _tmpB, { color: 0xbfe6ff, width: 0.12, duration: 0.22, branches: 2 });
+      target.takeDamage(GODSTORM.arcDamage, { stun: GODSTORM.arcStun, source: 'godstorm' });
+      this.registerHit(GODSTORM.arcDamage);
+      effects.sparks(_tmpB, 0x9fd8ff, 10, 6);
+      ctx.audio.play('lightning', { position: target.position, volume: 0.45 });
+    } else {
+      // No target: a small arc crackles around Thor anyway.
+      const a = rand(0, Math.PI * 2);
+      _tmpB.set(
+        this.position.x + Math.sin(a) * 1.2,
+        this.position.y + rand(0.6, 2.2),
+        this.position.z + Math.cos(a) * 1.2
+      );
+      effects.lightningBolt(_tmpA, _tmpB, { color: 0x9fd8ff, width: 0.08, duration: 0.15, branches: 1 });
+    }
+  }
+
+  /**
+   * Godstorm eye glow: two small emissive blue-white spheres attached to the
+   * head bone (NO lights — SPEC4 global rules). Created lazily on first use
+   * and reused afterwards.
+   */
+  _showGodstormEyes() {
+    if (this._eyeGlowMeshes) {
+      for (const m of this._eyeGlowMeshes) m.visible = true;
+      return;
+    }
+    const head = this.parts ? this.parts.head : null;
+    if (!head) return;
+    const geo = new THREE.SphereGeometry(0.035, 8, 8);
+    const mat = new THREE.MeshBasicMaterial({ color: new THREE.Color(0xcfe8ff).multiplyScalar(4) });
+    mat.toneMapped = false;
+    this._eyeGlowMeshes = [];
+    for (const side of [-1, 1]) {
+      const eye = new THREE.Mesh(geo, mat);
+      eye.position.set(side * 0.075, 0.1, 0.13);
+      eye.visible = true;
+      head.add(eye);
+      this._eyeGlowMeshes.push(eye);
+    }
+  }
+
+  _hideGodstormEyes() {
+    if (!this._eyeGlowMeshes) return;
+    for (const m of this._eyeGlowMeshes) {
+      m.visible = false;
+      if (m.parent) m.parent.remove(m);
+    }
+    this._eyeGlowMeshes = null;
+  }
+
+  /* ==========================================================================
    * Movement & physics
    * ========================================================================*/
 
@@ -1178,6 +1461,8 @@ export class Player {
 
     // Slam: reduced air control.
     let speed = this.sprinting ? SPRINT_SPEED : WALK_SPEED;
+    // Godstorm: move speed ×1.35 (SPEC4).
+    if (this.godstormActive) speed *= GODSTORM.speedMult;
     let control = 1;
     if (this.action === 'slam') control = this.grounded ? 0.3 : 0.15;
     if (this._isAttack(this.action)) control = this.grounded ? 0.25 : 0.1;
