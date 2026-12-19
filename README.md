@@ -21,3 +21,8 @@ Full design: see `SPEC.md`.
 ## Asset credits (all CC0)
 - Character bodies, outfits, animations: [Quaternius](https://quaternius.com) (CC0)
 - HDRI sky, textures, rocks/trees/ferns: [Poly Haven](https://polyhaven.com) (CC0)
+
+## Smooth play on Linux laptops/desktops with NVIDIA
+Chrome on Linux often renders on the CPU's built-in graphics, which makes the game
+stutter. Start the local server, then run `./play.sh` to open the game on the NVIDIA GPU
+(PRIME render offload). The game also detects weak GPUs and drops to low quality automatically.

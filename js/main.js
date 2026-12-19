@@ -777,10 +777,16 @@ function init() {
       const t0 = performance.now();
       while ([...texs].some((t) => !t.image) && performance.now() - t0 < 4000) await new Promise((r) => setTimeout(r, 50));
       if (ctx.renderer.initTexture) for (const t of texs) if (t.image) ctx.renderer.initTexture(t);
+      // Compile for the SAME target the game draws to: the composer renders the
+      // scene into an off-screen buffer (no tone mapping, linear colour), and
+      // those shader variants differ from drawing straight to the screen.
+      const prevRT = ctx.renderer.getRenderTarget();
+      if (ctx.composer) ctx.renderer.setRenderTarget(ctx.composer.readBuffer);
       if (ctx.renderer.compileAsync) await ctx.renderer.compileAsync(ctx.scene, ctx.camera);
       else ctx.renderer.compile(ctx.scene, ctx.camera);
+      ctx.renderer.setRenderTarget(prevRT);
       ctx.renderer.shadowMap.needsUpdate = true;
-      ctx.renderer.render(ctx.scene, ctx.camera);
+      if (ctx.composer) ctx.composer.render(); else ctx.renderer.render(ctx.scene, ctx.camera);
       for (const e of warm) ctx.scene.remove(e.group);
       getBossHeartLight(ctx.scene); // the warm boss borrowed the shared light
       game._warmVillains = warm;
@@ -817,4 +823,16 @@ try {
   init();
 } catch (err) {
   setLoadError(err);
+}
+// Weak/integrated GPU notice (desktop only): the usual cause of stutter is the
+// browser rendering on the CPU's built-in graphics instead of the real GPU.
+if (Q.gpuClass === 'weak' && !Q.isMobile) {
+  const b = document.createElement('div');
+  b.textContent = '⚠ Your browser is using weak/built-in graphics (' + (Q.gpu.split(',')[1] || Q.gpu).trim().slice(0, 40) +
+    ') — switched to low quality. For smooth play, run the browser on your dedicated GPU.';
+  b.style.cssText = 'position:fixed;top:10px;left:50%;transform:translateX(-50%);z-index:9999;max-width:90vw;' +
+    'background:rgba(40,12,8,.88);color:#ffd9a0;padding:7px 14px;border:1px solid #a64;border-radius:6px;' +
+    'font:13px sans-serif;pointer-events:none;text-align:center';
+  document.body.appendChild(b);
+  setTimeout(() => b.remove(), 14000);
 }
