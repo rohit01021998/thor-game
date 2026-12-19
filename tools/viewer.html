@@ -1,0 +1,366 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Thor Character Assembly Viewer</title>
+<style>
+  html, body { margin: 0; padding: 0; background: #1c1f22; color: #ccc; font-family: monospace; }
+  #wrap { display: flex; flex-direction: column; align-items: center; padding: 10px; }
+  canvas { display: block; background: #303438; }
+  #err { color: #ff6666; white-space: pre-wrap; max-width: 900px; }
+</style>
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+  }
+}
+</script>
+</head>
+<body>
+<div id="wrap">
+  <pre id="err"></pre>
+</div>
+<script type="module">
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
+
+const errEl = document.getElementById('err');
+function fail(e) {
+  console.error(e);
+  errEl.textContent += (e && (e.stack || e.message) ? (e.stack || e.message) : String(e)) + '\n';
+}
+window.addEventListener('error', ev => fail(ev.error || ev.message));
+window.addEventListener('unhandledrejection', ev => fail(ev.reason));
+
+// ---------- URL params ----------
+const qs = new URLSearchParams(location.search);
+const P_skin   = (qs.get('skin') || 'light').toLowerCase();
+const P_parts  = (qs.get('parts') !== null ? qs.get('parts')
+  : 'hair/Hair_Long.gltf,hair/Hair_Beard.gltf,hair/Eyebrows_Regular.gltf,' +
+    'outfit/Male_Ranger_Body.gltf,outfit/Male_Ranger_Legs.gltf,' +
+    'outfit/Male_Ranger_Feet_Boots.gltf,outfit/Male_Ranger_Arms_Bracer.gltf,' +
+    'outfit/Male_Ranger_Body_Belts.gltf,outfit/Male_Ranger_Acc_Pauldron.gltf')
+  .split(',').map(s => s.trim()).filter(Boolean);
+const P_hide   = (qs.get('hide') || '').split(',').map(s => s.trim()).filter(Boolean);
+const P_hair   = qs.get('hair') || '#a8471c';
+const P_tint   = qs.get('tint');
+const P_anim   = qs.get('anim') || 'Sword_Idle';
+const P_t      = parseFloat(qs.get('t') ?? '0.3') || 0;
+const P_view   = (qs.get('view') || 'three').toLowerCase();
+const P_hammer = qs.get('hammer') === '1';
+const parseVec3 = (s, d) => {
+  if (s == null) return d;
+  const a = s.split(',').map(parseFloat);
+  return [a[0] ?? d[0], a[1] ?? d[1], a[2] ?? d[2]];
+};
+const P_sp = parseVec3(qs.get('sp'), [0, 0.08, 0]);
+const P_sr = parseVec3(qs.get('sr'), [0, 0, 0]);
+
+const ASSETS = '../assets/';
+const THOR = ASSETS + 'thor/';
+
+// ---------- Renderer / Scene ----------
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setSize(900, 1000);
+renderer.setPixelRatio(1);
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+document.getElementById('wrap').appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x303438);
+
+const camera = new THREE.PerspectiveCamera(30, 900 / 1000, 0.05, 100);
+
+// Lights
+const key = new THREE.DirectionalLight(0xffffff, 2.5);
+key.position.set(-3, 4, 3); // front-left-top
+key.castShadow = true;
+key.shadow.mapSize.set(2048, 2048);
+key.shadow.camera.left = -2; key.shadow.camera.right = 2;
+key.shadow.camera.top = 2.5; key.shadow.camera.bottom = -0.5;
+key.shadow.camera.near = 0.5; key.shadow.camera.far = 15;
+key.shadow.bias = -0.0005;
+scene.add(key);
+scene.add(key.target);
+
+const fill = new THREE.DirectionalLight(0xbfd4ff, 0.7);
+fill.position.set(3, 2, -2);
+scene.add(fill);
+
+// Ground disk
+const ground = new THREE.Mesh(
+  new THREE.CircleGeometry(4, 64),
+  new THREE.MeshStandardMaterial({ color: 0x2a2d30, roughness: 1, metalness: 0 })
+);
+ground.rotation.x = -Math.PI / 2;
+ground.receiveShadow = true;
+scene.add(ground);
+
+// ---------- Helpers ----------
+const gltfLoader = new GLTFLoader();
+const loadGLTF = url => new Promise((res, rej) => gltfLoader.load(url, res, undefined, rej));
+const loadTex = (url, srgb) => new Promise((res, rej) =>
+  new THREE.TextureLoader().load(url, t => {
+    if (srgb) t.colorSpace = THREE.SRGBColorSpace;
+    t.flipY = false;
+    res(t);
+  }, undefined, rej));
+
+const missingBones = [];
+const allMeshes = [];
+
+function collectMeshInfo(root, label) {
+  const info = [];
+  root.traverse(o => {
+    if (o.isMesh) {
+      const mats = Array.isArray(o.material) ? o.material.map(m => m.name) : [o.material.name];
+      info.push({ mesh: o.name, materials: mats });
+    }
+  });
+  console.log(label + ': ' + JSON.stringify(info, null, 2));
+  return info;
+}
+
+function applyTint(root, substr, hex) {
+  const c = new THREE.Color(hex);
+  root.traverse(o => {
+    if (!o.isMesh) return;
+    const mats = Array.isArray(o.material) ? o.material : [o.material];
+    for (const m of mats) {
+      if (m.name && m.name.includes(substr)) m.color.copy(c);
+    }
+  });
+}
+
+// ---------- Main ----------
+(async () => {
+  // Environment
+  try {
+    const hdr = await new RGBELoader().loadAsync(ASSETS + 'env/sky_1k.hdr');
+    const pmrem = new THREE.PMREMGenerator(renderer);
+    const envRT = pmrem.fromEquirectangular(hdr);
+    scene.environment = envRT.texture;
+    hdr.dispose();
+    pmrem.dispose();
+  } catch (e) { fail('Env load failed: ' + e); }
+
+  // Base body
+  const baseGltf = await loadGLTF(THOR + 'body/Superhero_Male_FullBody.gltf');
+  const baseModel = baseGltf.scene;
+  scene.add(baseModel);
+
+  // Skin texture
+  if (P_skin === 'light') {
+    const tex = await loadTex(THOR + 'body/T_Superhero_Male_Ligh.png', true);
+    baseModel.traverse(o => {
+      if (o.isMesh) {
+        const mats = Array.isArray(o.material) ? o.material : [o.material];
+        for (const m of mats) {
+          if (m.name === 'MI_Superhero_Male') m.map = tex;
+        }
+      }
+    });
+  }
+
+  // Base bone map
+  const baseBones = {};
+  baseModel.traverse(o => { if (o.isBone) baseBones[o.name] = o; });
+
+  // Root parent for attached parts (same parent as base body meshes)
+  let baseRoot = baseModel;
+  baseModel.traverse(o => { if (o.isMesh && o.parent) baseRoot = o.parent; });
+
+  // Log mesh/material names
+  collectMeshInfo(baseModel, 'BASE BODY meshes');
+
+  // Hide meshes
+  for (const name of P_hide) {
+    baseModel.traverse(o => { if (o.isMesh && o.name === name) o.visible = false; });
+  }
+
+  // Parts
+  for (const partPath of P_parts) {
+    try {
+      const gltf = await loadGLTF(THOR + partPath);
+      const partScene = gltf.scene;
+      collectMeshInfo(partScene, 'PART ' + partPath + ' meshes');
+
+      // Find the part's own Head bone (for non-skinned attachment)
+      let partHead = null;
+      partScene.traverse(o => { if (o.isBone && o.name === 'Head') partHead = o; });
+
+      const toAttach = [];
+      partScene.updateMatrixWorld(true);
+
+      partScene.traverse(o => {
+        if (!o.isMesh) return;
+        o.frustumCulled = false;
+        o.castShadow = true;
+        allMeshes.push(o);
+
+        if (o.isSkinnedMesh && o.skeleton) {
+          // Rebind to base skeleton
+          const bones = o.skeleton.bones.map(b => {
+            const bb = baseBones[b.name];
+            if (!bb) {
+              if (!missingBones.includes(b.name)) missingBones.push(b.name);
+              console.warn('Part ' + partPath + ': bone "' + b.name + '" not found in base skeleton; keeping original bone.');
+              return b;
+            }
+            return bb;
+          });
+          const newSkel = new THREE.Skeleton(bones, o.skeleton.boneInverses);
+          o.bind(newSkel, o.bindMatrix);
+          toAttach.push(o);
+        } else {
+          // Non-skinned mesh (e.g. hair): attach to base Head bone preserving
+          // world transform relative to the part's own Head bone.
+          const baseHead = baseBones['Head'];
+          if (baseHead && partHead) {
+            const rel = new THREE.Matrix4().copy(partHead.matrixWorld).invert()
+              .multiply(o.matrixWorld);
+            baseHead.add(o);
+            o.applyMatrix4(rel);
+            o.position.add(new THREE.Vector3()); // keep as-is
+          } else if (baseHead) {
+            baseHead.add(o);
+          } else {
+            baseRoot.add(o);
+          }
+          toAttach.push(o);
+        }
+      });
+
+      // Add meshes to base root so transforms match
+      for (const m of toAttach) {
+        if (m.parent !== baseRoot && m.parent !== (baseBones['Head'])) {
+          baseRoot.add(m);
+        }
+      }
+
+      // Hair / tint coloring
+      applyTint(partScene, 'Hair', P_hair);
+      if (P_tint) applyTint(partScene, 'Ranger', P_tint);
+      if (P_tint) applyTint(partScene, 'Peasant', P_tint);
+    } catch (e) {
+      fail('Part load failed (' + partPath + '): ' + e);
+    }
+  }
+
+  // Also tint base body materials if requested
+  if (P_tint) {
+    applyTint(baseModel, 'Ranger', P_tint);
+    applyTint(baseModel, 'Peasant', P_tint);
+  }
+  // Hair color on base body too (in case base has hair materials)
+  applyTint(baseModel, 'Hair', P_hair);
+
+  // ---------- Animations ----------
+  const clips = {};
+  try {
+    const [a1, a2] = await Promise.all([
+      loadGLTF(THOR + 'anim/UAL1_Standard.glb'),
+      loadGLTF(THOR + 'anim/UAL2_Standard.glb')
+    ]);
+    for (const g of [a1, a2]) {
+      for (const c of g.animations) clips[c.name] = c;
+    }
+  } catch (e) { fail('Anim load failed: ' + e); }
+
+  const clipList = Object.values(clips).map(c => ({ name: c.name, duration: +c.duration.toFixed(3) }));
+  console.log('Clips: ' + JSON.stringify(clipList, null, 2));
+
+  let mixer = null;
+  const clip = clips[P_anim];
+  if (clip) {
+    // Strip tracks for bones not present in base model
+    const kept = clip.tracks.filter(track => {
+      const boneName = track.name.split('.')[0];
+      return !!baseBones[boneName];
+    });
+    const stripped = new THREE.AnimationClip(clip.name, clip.duration, kept);
+    mixer = new THREE.AnimationMixer(baseModel);
+    const action = mixer.clipAction(stripped);
+    action.play();
+    action.time = Math.min(Math.max(P_t, 0), 1) * stripped.duration;
+    mixer.update(0);
+  } else {
+    console.warn('Animation "' + P_anim + '" not found. Available: ' + Object.keys(clips).join(', '));
+  }
+
+  // ---------- Hammer ----------
+  if (P_hammer) {
+    const hand = baseBones['hand_r'];
+    if (hand) {
+      const socket = new THREE.Object3D();
+      socket.position.set(P_sp[0], P_sp[1], P_sp[2]);
+      socket.rotation.set(
+        THREE.MathUtils.degToRad(P_sr[0]),
+        THREE.MathUtils.degToRad(P_sr[1]),
+        THREE.MathUtils.degToRad(P_sr[2])
+      );
+      hand.updateWorldMatrix(true, false);
+      const ws = new THREE.Vector3();
+      hand.getWorldScale(ws);
+      socket.scale.setScalar(1 / ws.x);
+      hand.add(socket);
+
+      const metal = new THREE.MeshStandardMaterial({ color: 0x8a8f96, metalness: 0.9, roughness: 0.35 });
+      const wood = new THREE.MeshStandardMaterial({ color: 0x5b4632, metalness: 0.0, roughness: 0.8 });
+
+      const head = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.2, 0.2), metal);
+      head.position.y = 0.32;
+      head.castShadow = true; head.frustumCulled = false;
+      socket.add(head);
+
+      const handle = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.32, 16), wood);
+      handle.position.y = 0.16;
+      handle.castShadow = true; handle.frustumCulled = false;
+      socket.add(handle);
+
+      allMeshes.push(head, handle);
+    } else {
+      console.warn('Bone "hand_r" not found; hammer not attached.');
+    }
+  }
+
+  // ---------- Camera framing ----------
+  baseModel.updateMatrixWorld(true);
+  const bbox = new THREE.Box3().setFromObject(baseModel);
+  const center = bbox.getCenter(new THREE.Vector3());
+  const size = bbox.getSize(new THREE.Vector3());
+  const radius = Math.max(size.x, size.y, size.z) * 0.65;
+  const dist = radius / Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * 1.15;
+
+  const dirs = {
+    front: new THREE.Vector3(0, 0.15, 1),
+    side:  new THREE.Vector3(1, 0.15, 0),
+    back:  new THREE.Vector3(0, 0.15, -1),
+    three: new THREE.Vector3(0.7, 0.25, 1) // 3/4 front
+  };
+  const dir = (dirs[P_view] || dirs.three).normalize();
+  camera.position.copy(center).addScaledVector(dir, dist);
+  camera.lookAt(center);
+  key.target.position.copy(center);
+
+  // ---------- Render & ready ----------
+  renderer.render(scene, camera);
+
+  window.__ready = true;
+  window.__info = {
+    meshes: allMeshes.length + (() => { let n = 0; baseModel.traverse(o => { if (o.isMesh) n++; }); return n; })(),
+    clips: clipList,
+    bboxHeight: +size.y.toFixed(4),
+    missingBones
+  };
+  console.log('__info:', JSON.stringify(window.__info, null, 2));
+})().catch(fail);
+</script>
+</body>
+</html>

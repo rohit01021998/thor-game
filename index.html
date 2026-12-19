@@ -1,0 +1,1180 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#05070d">
+<title>THUNDERBORN — The Wrath of Thor</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@400;600;700;900&family=Cinzel+Decorative:wght@700;900&display=swap" rel="stylesheet">
+<style>
+  /* ============ RESET & BASE ============ */
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body {
+    width: 100%; height: 100%;
+    overflow: hidden;
+    background: #05070d;
+    font-family: 'Cinzel', 'Times New Roman', serif;
+    color: #e8e2d0;
+    user-select: none;
+    -webkit-user-select: none;
+    touch-action: none;
+    overscroll-behavior: none;
+    -webkit-touch-callout: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+  :root {
+    --gold: #d4a945;
+    --gold-bright: #f2cf6b;
+    --gold-dim: #8a6f2e;
+    --iron: #1a1f2b;
+    --iron-light: #2a3140;
+    --slate: #10141d;
+    --rune-blue: #7ec8ff;
+    --hp-red: #c22a2a;
+    --stam-green: #7fae3f;
+    --thunder-blue: #4fa8ff;
+  }
+
+  /* ============ GAME CANVAS ============ */
+  #game {
+    position: fixed;
+    inset: 0;
+    width: 100vw;
+    height: 100vh;
+    display: block;
+    cursor: crosshair;
+  }
+
+  /* ============ FULLSCREEN OVERLAYS ============ */
+  #damage-layer {
+    position: fixed; inset: 0;
+    pointer-events: none;
+    z-index: 40;
+    overflow: hidden;
+  }
+  .dmg {
+    position: absolute;
+    font-family: 'Cinzel', serif;
+    font-weight: 700;
+    font-size: 20px;
+    color: #ffffff;
+    text-shadow: 0 0 6px rgba(0,0,0,0.9), 0 2px 3px rgba(0,0,0,0.8);
+    transform: translate(-50%, -50%);
+    will-change: transform, opacity;
+    white-space: nowrap;
+  }
+  .dmg.crit {
+    font-size: 32px;
+    color: var(--gold-bright);
+    text-shadow: 0 0 12px rgba(255, 200, 60, 0.9), 0 2px 4px rgba(0,0,0,0.9);
+  }
+  .dmg.heal {
+    color: #8fe08a;
+    text-shadow: 0 0 8px rgba(80, 220, 90, 0.7), 0 2px 3px rgba(0,0,0,0.8);
+  }
+
+  #flash {
+    position: fixed; inset: 0;
+    pointer-events: none;
+    background: #cfe8ff;
+    opacity: 0;
+    z-index: 45;
+  }
+
+  #vignette {
+    position: fixed; inset: 0;
+    pointer-events: none;
+    z-index: 30;
+    background: radial-gradient(ellipse at center,
+      rgba(0,0,0,0) 55%,
+      rgba(5, 8, 14, 0.45) 82%,
+      rgba(3, 5, 9, 0.85) 100%);
+    transition: box-shadow 0.4s ease;
+  }
+  #vignette.low-hp {
+    box-shadow: inset 0 0 180px 60px rgba(160, 10, 10, 0.55);
+    animation: lowHpPulse 1.1s ease-in-out infinite;
+  }
+  @keyframes lowHpPulse {
+    0%, 100% { box-shadow: inset 0 0 160px 50px rgba(160, 10, 10, 0.45); }
+    50%      { box-shadow: inset 0 0 220px 80px rgba(190, 15, 15, 0.65); }
+  }
+
+  /* ============ HUD WRAPPER ============ */
+  #hud {
+    position: fixed; inset: 0;
+    pointer-events: none;
+    z-index: 20;
+  }
+  #hud.hidden { display: none; }
+
+  /* ---- Crosshair ---- */
+  #crosshair {
+    position: absolute;
+    left: 50%; top: 50%;
+    transform: translate(-50%, -50%);
+    width: 26px; height: 26px;
+    opacity: 0.85;
+  }
+  #crosshair::before, #crosshair::after {
+    content: '';
+    position: absolute;
+    background: rgba(212, 169, 69, 0.9);
+    box-shadow: 0 0 4px rgba(126, 200, 255, 0.6);
+  }
+  #crosshair::before {
+    left: 50%; top: 0;
+    width: 2px; height: 100%;
+    transform: translateX(-50%);
+    clip-path: polygon(0 0, 100% 0, 100% 30%, 0 30%, 0 70%, 100% 70%, 100% 100%, 0 100%);
+  }
+  #crosshair::after {
+    top: 50%; left: 0;
+    height: 2px; width: 100%;
+    transform: translateY(-50%);
+    clip-path: polygon(0 0, 30% 0, 30% 100%, 0 100%, 70% 0, 100% 0, 100% 100%, 70% 100%);
+  }
+
+  /* ---- Minimap ---- */
+  #minimap {
+    position: absolute;
+    top: 18px; left: 18px;
+    width: 200px; height: 200px;
+    border-radius: 50%;
+    border: 3px solid var(--gold-dim);
+    box-shadow:
+      0 0 0 2px rgba(0,0,0,0.7),
+      0 0 0 5px rgba(212, 169, 69, 0.25),
+      0 0 24px rgba(0,0,0,0.8),
+      inset 0 0 30px rgba(0,0,0,0.6);
+    background: radial-gradient(circle, rgba(16, 22, 34, 0.92) 0%, rgba(8, 11, 18, 0.95) 100%);
+  }
+
+  /* ---- Wave info (top center) ---- */
+  #wave-info {
+    position: absolute;
+    top: 16px; left: 50%;
+    transform: translateX(-50%);
+    text-align: center;
+    padding: 8px 34px;
+    background: linear-gradient(180deg, rgba(16, 20, 29, 0.85), rgba(10, 13, 20, 0.7));
+    border: 1px solid var(--gold-dim);
+    border-top: 2px solid var(--gold);
+    border-bottom: 2px solid var(--gold);
+    border-radius: 4px;
+    box-shadow: 0 4px 18px rgba(0,0,0,0.6);
+  }
+  #wave-text {
+    font-family: 'Cinzel Decorative', 'Cinzel', serif;
+    font-weight: 700;
+    font-size: 20px;
+    letter-spacing: 3px;
+    color: var(--gold-bright);
+    text-shadow: 0 0 10px rgba(212, 169, 69, 0.5);
+  }
+  #enemies-text {
+    font-size: 13px;
+    letter-spacing: 2px;
+    color: #b8c0d0;
+    margin-top: 2px;
+  }
+
+  /* ---- Score (top right) ---- */
+  #score-text {
+    position: absolute;
+    top: 22px; right: 26px;
+    font-family: 'Cinzel', serif;
+    font-weight: 700;
+    font-size: 24px;
+    letter-spacing: 2px;
+    color: var(--gold-bright);
+    text-shadow: 0 0 12px rgba(212, 169, 69, 0.45), 0 2px 4px rgba(0,0,0,0.8);
+  }
+
+  /* ---- Combo (right middle) ---- */
+  #combo {
+    position: absolute;
+    right: 30px; top: 45%;
+    text-align: right;
+    opacity: 0;
+    transition: opacity 0.25s ease, transform 0.25s ease;
+    transform: translateX(12px);
+  }
+  #combo.visible { opacity: 1; transform: translateX(0); }
+  #combo-count {
+    font-family: 'Cinzel Decorative', 'Cinzel', serif;
+    font-weight: 900;
+    font-size: 44px;
+    line-height: 1;
+    color: var(--gold-bright);
+    text-shadow: 0 0 16px rgba(255, 190, 60, 0.7), 0 3px 5px rgba(0,0,0,0.85);
+  }
+  #combo-label {
+    font-size: 13px;
+    letter-spacing: 4px;
+    color: #cbb87a;
+    text-transform: uppercase;
+    text-shadow: 0 2px 3px rgba(0,0,0,0.8);
+  }
+
+  /* ---- Boss bar ---- */
+  #boss-bar {
+    position: absolute;
+    top: 92px; left: 50%;
+    transform: translateX(-50%);
+    width: min(640px, 72vw);
+    text-align: center;
+    display: none;
+  }
+  #boss-bar.visible { display: block; }
+  #boss-name {
+    font-family: 'Cinzel Decorative', 'Cinzel', serif;
+    font-weight: 700;
+    font-size: 19px;
+    letter-spacing: 3px;
+    color: #e8b06a;
+    text-shadow: 0 0 14px rgba(255, 120, 40, 0.6), 0 2px 4px rgba(0,0,0,0.9);
+    margin-bottom: 6px;
+  }
+  #boss-track {
+    position: relative;
+    height: 16px;
+    background: rgba(8, 10, 15, 0.85);
+    border: 1px solid var(--gold-dim);
+    border-radius: 3px;
+    box-shadow: 0 0 0 2px rgba(0,0,0,0.6), 0 0 18px rgba(255, 100, 30, 0.25);
+    overflow: hidden;
+  }
+  #boss-ghost {
+    position: absolute; inset: 0;
+    width: 100%;
+    background: rgba(255, 220, 160, 0.45);
+    transform-origin: left center;
+  }
+  #boss-fill {
+    position: absolute; inset: 0;
+    width: 100%;
+    background: linear-gradient(180deg, #e07030 0%, #a83818 55%, #7a2410 100%);
+    transform-origin: left center;
+    transition: transform 0.15s ease-out;
+  }
+
+  /* ---- Message banner (center) ---- */
+  #message {
+    position: absolute;
+    left: 50%; top: 30%;
+    transform: translate(-50%, -50%);
+    font-family: 'Cinzel Decorative', 'Cinzel', serif;
+    font-weight: 700;
+    font-size: 34px;
+    letter-spacing: 4px;
+    text-align: center;
+    color: var(--gold-bright);
+    text-shadow: 0 0 22px rgba(212, 169, 69, 0.65), 0 0 60px rgba(126, 200, 255, 0.3), 0 3px 6px rgba(0,0,0,0.9);
+    opacity: 0;
+    pointer-events: none;
+    white-space: nowrap;
+    padding: 0 20px;
+  }
+  #message.show { animation: msgFade 2.5s ease forwards; }
+  #message.big { font-size: 46px; }
+  @keyframes msgFade {
+    0%   { opacity: 0; transform: translate(-50%, -40%) scale(0.92); }
+    12%  { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+    80%  { opacity: 1; }
+    100% { opacity: 0; transform: translate(-50%, -58%) scale(1.02); }
+  }
+
+  /* ---- Vitals (bottom left) ---- */
+  #vitals {
+    position: absolute;
+    left: 22px; bottom: 22px;
+    display: flex;
+    align-items: flex-end;
+    gap: 14px;
+  }
+  #portrait {
+    width: 64px; height: 64px;
+    border-radius: 50%;
+    background:
+      radial-gradient(circle at 35% 30%, #3a4356 0%, #1a2030 60%, #0c1018 100%);
+    border: 3px solid var(--gold);
+    box-shadow: 0 0 0 2px rgba(0,0,0,0.75), 0 0 18px rgba(212, 169, 69, 0.35), inset 0 0 14px rgba(0,0,0,0.7);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 34px;
+    color: var(--rune-blue);
+    text-shadow: 0 0 12px rgba(126, 200, 255, 0.9);
+    flex-shrink: 0;
+  }
+  #bars {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    width: 300px;
+  }
+  .bar-wrap {
+    position: relative;
+    height: 20px;
+    background: rgba(8, 10, 15, 0.85);
+    border: 1px solid var(--gold-dim);
+    border-radius: 3px;
+    box-shadow: 0 0 0 2px rgba(0,0,0,0.55), inset 0 1px 4px rgba(0,0,0,0.7);
+    overflow: hidden;
+  }
+  #hp-bar { height: 22px; }
+  #hp-ghost {
+    position: absolute; inset: 0;
+    width: 100%;
+    background: rgba(255, 230, 190, 0.4);
+    transform-origin: left center;
+  }
+  #hp-fill {
+    position: absolute; inset: 0;
+    width: 100%;
+    background: linear-gradient(180deg, #e04040 0%, #b02020 55%, #7a1414 100%);
+    transform-origin: left center;
+    transition: transform 0.12s ease-out;
+  }
+  #hp-text {
+    position: absolute; inset: 0;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 12px; font-weight: 700;
+    letter-spacing: 1px;
+    color: #fff;
+    text-shadow: 0 1px 3px rgba(0,0,0,0.9);
+  }
+  #stamina-bar { height: 12px; }
+  #stamina-fill {
+    position: absolute; inset: 0;
+    width: 100%;
+    background: linear-gradient(180deg, #a8d060 0%, #7fae3f 55%, #557a26 100%);
+    transform-origin: left center;
+    transition: transform 0.12s ease-out;
+  }
+  #thunder-bar { height: 14px; }
+  #thunder-fill {
+    position: absolute; inset: 0;
+    width: 100%;
+    background: linear-gradient(180deg, #7ec8ff 0%, #4fa8ff 50%, #2a6cc0 100%);
+    transform-origin: left center;
+    transition: transform 0.12s ease-out;
+    overflow: hidden;
+  }
+  #thunder-fill::after {
+    content: '';
+    position: absolute; inset: 0;
+    background: linear-gradient(105deg, transparent 30%, rgba(255,255,255,0.55) 50%, transparent 70%);
+    transform: translateX(-100%);
+    animation: shimmer 2.2s linear infinite;
+  }
+  @keyframes shimmer {
+    0%   { transform: translateX(-100%); }
+    100% { transform: translateX(100%); }
+  }
+  #thunder-text {
+    position: absolute; inset: 0;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 10px; font-weight: 700;
+    letter-spacing: 2px;
+    color: #eaf6ff;
+    text-shadow: 0 1px 3px rgba(0,0,0,0.9);
+  }
+  #thunder-bar.full {
+    border-color: var(--rune-blue);
+    box-shadow: 0 0 0 2px rgba(0,0,0,0.55), 0 0 16px rgba(126, 200, 255, 0.8);
+    animation: thunderFull 0.9s ease-in-out infinite;
+  }
+  @keyframes thunderFull {
+    0%, 100% { box-shadow: 0 0 0 2px rgba(0,0,0,0.55), 0 0 10px rgba(126, 200, 255, 0.55); }
+    50%      { box-shadow: 0 0 0 2px rgba(0,0,0,0.55), 0 0 22px rgba(126, 200, 255, 1); }
+  }
+
+  /* ---- Abilities (bottom center) ---- */
+  #abilities {
+    position: absolute;
+    bottom: 22px; left: 50%;
+    transform: translateX(-50%);
+    display: flex;
+    gap: 12px;
+  }
+  .ability {
+    position: relative;
+    width: 68px; height: 68px;
+    background: linear-gradient(180deg, rgba(26, 31, 43, 0.92), rgba(12, 15, 22, 0.92));
+    border: 2px solid var(--gold-dim);
+    border-radius: 6px;
+    box-shadow: 0 0 0 2px rgba(0,0,0,0.6), 0 4px 12px rgba(0,0,0,0.6);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+  }
+  .ab-icon {
+    font-size: 26px;
+    line-height: 1;
+    color: var(--rune-blue);
+    text-shadow: 0 0 10px rgba(126, 200, 255, 0.8);
+    margin-top: 6px;
+  }
+  .ab-key {
+    position: absolute;
+    top: 2px; left: 5px;
+    font-size: 11px;
+    font-weight: 700;
+    color: var(--gold-bright);
+    text-shadow: 0 1px 2px rgba(0,0,0,0.9);
+  }
+  .ab-name {
+    font-size: 8.5px;
+    letter-spacing: 0.5px;
+    color: #aab4c6;
+    margin-top: 4px;
+    text-align: center;
+    padding: 0 3px;
+    text-transform: uppercase;
+  }
+  .ab-cd {
+    position: absolute;
+    left: 0; bottom: 0;
+    width: 100%;
+    height: 0%;
+    background: rgba(5, 7, 12, 0.82);
+    pointer-events: none;
+  }
+  .ability.unavailable {
+    filter: grayscale(0.85) brightness(0.6);
+    border-color: #4a4436;
+  }
+  .ability.unavailable .ab-icon { color: #6a7488; text-shadow: none; }
+
+  /* ---- Hammer status ---- */
+  #hammer-status {
+    position: absolute;
+    bottom: 4px; left: 50%;
+    transform: translateX(-50%);
+    font-size: 12px;
+    letter-spacing: 2px;
+    color: #b8c0d0;
+    text-shadow: 0 1px 3px rgba(0,0,0,0.9);
+    white-space: nowrap;
+  }
+  #hammer-status.thrown { color: var(--rune-blue); text-shadow: 0 0 8px rgba(126,200,255,0.7); }
+
+  /* ============ TOUCH CONTROLS (SPEC2 — built by js/ui/touch.js) ============ */
+  #touch-ui {
+    position: fixed; inset: 0;
+    z-index: 35;
+    display: none;
+    pointer-events: none;
+    touch-action: none;
+  }
+  #touch-ui.visible { display: block; }
+  #touch-ui > * { pointer-events: auto; }
+
+  /* Right-half look zone (drag to orbit the camera). */
+  #touch-look-zone {
+    position: absolute;
+    top: 0; right: 0;
+    width: 50%; height: 100%;
+    background: transparent;
+  }
+
+  /* ---- Floating virtual joystick ---- */
+  #touch-joystick {
+    position: absolute; inset: 0;
+    pointer-events: none; /* base receives touches via the root handler */
+  }
+  .joy-base {
+    position: absolute;
+    width: 120px; height: 120px;
+    margin: 0;
+    transform: translate(-50%, -50%);
+    left: -200px; top: -200px; /* parked off-screen until first touch */
+    border-radius: 50%;
+    background:
+      radial-gradient(circle at 50% 42%, rgba(42, 49, 64, 0.55) 0%, rgba(16, 20, 29, 0.6) 62%, rgba(8, 10, 15, 0.65) 100%);
+    border: 2px solid rgba(212, 169, 69, 0.55);
+    box-shadow:
+      0 0 0 2px rgba(0,0,0,0.55),
+      0 0 18px rgba(0,0,0,0.6),
+      inset 0 0 22px rgba(0,0,0,0.55);
+    opacity: 0;
+    transition: opacity 0.12s ease;
+  }
+  #touch-joystick.active .joy-base { opacity: 1; }
+  .joy-ring {
+    position: absolute; inset: 8px;
+    border-radius: 50%;
+    border: 1px dashed rgba(126, 200, 255, 0.35);
+  }
+  .joy-knob {
+    position: absolute;
+    left: 50%; top: 50%;
+    width: 56px; height: 56px;
+    transform: translate(-50%, -50%);
+    border-radius: 50%;
+    background:
+      radial-gradient(circle at 38% 32%, #3a4356 0%, #1a2030 62%, #0c1018 100%);
+    border: 2px solid var(--gold);
+    box-shadow:
+      0 0 0 2px rgba(0,0,0,0.7),
+      0 0 14px rgba(212, 169, 69, 0.4),
+      inset 0 0 12px rgba(0,0,0,0.7);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 24px;
+    color: var(--rune-blue);
+    text-shadow: 0 0 10px rgba(126, 200, 255, 0.9);
+    will-change: transform;
+  }
+
+  /* ---- Round Norse buttons ---- */
+  .tbtn {
+    position: relative;
+    border-radius: 50%;
+    background:
+      radial-gradient(circle at 50% 34%, rgba(42, 49, 64, 0.88) 0%, rgba(20, 25, 36, 0.88) 58%, rgba(10, 13, 20, 0.9) 100%);
+    border: 2px solid var(--gold-dim);
+    box-shadow:
+      0 0 0 2px rgba(0,0,0,0.6),
+      0 4px 12px rgba(0,0,0,0.55),
+      inset 0 0 14px rgba(0,0,0,0.6);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+    color: var(--rune-blue);
+    touch-action: none;
+    -webkit-user-select: none;
+    user-select: none;
+    transition: transform 0.06s ease, box-shadow 0.12s ease, border-color 0.12s ease;
+  }
+  .tbtn-glyph {
+    font-size: 24px;
+    line-height: 1;
+    text-shadow: 0 0 10px rgba(126, 200, 255, 0.8);
+    pointer-events: none;
+  }
+  .tbtn-label {
+    font-family: 'Cinzel', serif;
+    font-size: 8px;
+    font-weight: 700;
+    letter-spacing: 0.2px;
+    white-space: nowrap;
+    color: #cbb87a;
+    margin-top: 3px;
+    text-transform: uppercase;
+    pointer-events: none;
+    text-shadow: 0 1px 2px rgba(0,0,0,0.9);
+  }
+  .tbtn.pressed {
+    transform: scale(0.92);
+    border-color: var(--gold-bright);
+    box-shadow:
+      0 0 0 2px rgba(0,0,0,0.6),
+      0 0 20px rgba(212, 169, 69, 0.7),
+      inset 0 0 18px rgba(212, 169, 69, 0.25);
+  }
+  .tbtn.pressed .tbtn-glyph { color: var(--gold-bright); }
+  .tbtn.unavailable {
+    filter: grayscale(0.85) brightness(0.6);
+    border-color: #4a4436;
+  }
+  .tbtn.unavailable .tbtn-glyph { color: #6a7488; text-shadow: none; }
+  .tbtn-cd {
+    position: absolute;
+    left: 0; bottom: 0;
+    width: 100%;
+    height: 0%;
+    background: rgba(5, 7, 12, 0.78);
+    pointer-events: none;
+  }
+
+  /* Attack: the big one. */
+  .tbtn-attack { border-color: var(--gold); }
+  .tbtn-attack .tbtn-glyph { font-size: 34px; }
+  .tbtn-attack .tbtn-label { font-size: 10px; }
+  /* Throw doubles as Recall while Mjölnir is away. */
+  .tbtn-throw.recall { border-color: var(--rune-blue); }
+  .tbtn-throw.recall .tbtn-glyph {
+    color: var(--rune-blue);
+    text-shadow: 0 0 14px rgba(126, 200, 255, 1);
+  }
+
+  /* ---- Button cluster layout (bottom-right, safe-area aware) ---- */
+  #touch-buttons {
+    position: absolute;
+    right: calc(14px + env(safe-area-inset-right, 0px));
+    bottom: calc(14px + env(safe-area-inset-bottom, 0px));
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 10px;
+    pointer-events: none; /* rows/buttons re-enable */
+  }
+  .tbtn-row {
+    display: flex;
+    align-items: flex-end;
+    gap: 10px;
+    pointer-events: auto;
+  }
+
+  /* ---- Sprint toggle (near the joystick, bottom-left) ---- */
+  #touch-sprint {
+    position: absolute;
+    left: calc(20px + env(safe-area-inset-left, 0px));
+    bottom: calc(118px + env(safe-area-inset-bottom, 0px));
+    width: 62px; height: 62px;
+  }
+  #touch-sprint.active {
+    border-color: var(--gold-bright);
+    box-shadow:
+      0 0 0 2px rgba(0,0,0,0.6),
+      0 0 22px rgba(212, 169, 69, 0.85),
+      inset 0 0 16px rgba(212, 169, 69, 0.3);
+  }
+  #touch-sprint.active .tbtn-glyph { color: var(--gold-bright); }
+
+  /* ---- Pause button (top-right; touch devices only, while playing) ---- */
+  #pause-btn {
+    position: fixed;
+    top: calc(12px + env(safe-area-inset-top, 0px));
+    right: calc(14px + env(safe-area-inset-right, 0px));
+    z-index: 50;
+    display: none;
+    width: 46px; height: 46px;
+    border-radius: 50%;
+    align-items: center;
+    justify-content: center;
+    font-size: 18px;
+    color: var(--gold-bright);
+    background:
+      radial-gradient(circle at 50% 34%, rgba(42, 49, 64, 0.9) 0%, rgba(16, 20, 29, 0.9) 100%);
+    border: 2px solid var(--gold-dim);
+    box-shadow: 0 0 0 2px rgba(0,0,0,0.6), 0 3px 10px rgba(0,0,0,0.55);
+    cursor: pointer;
+    touch-action: none;
+  }
+  #pause-btn.visible { display: flex; }
+  #pause-btn:active { transform: scale(0.92); border-color: var(--gold-bright); }
+
+  /* ---- Rotate-to-landscape hint (touch + portrait + playing) ---- */
+  #rotate-hint {
+    position: fixed; inset: 0;
+    z-index: 70;
+    display: none;
+    align-items: center;
+    justify-content: center;
+    flex-direction: column;
+    text-align: center;
+    background:
+      radial-gradient(ellipse at 50% 40%, rgba(20, 28, 46, 0.94) 0%, rgba(5, 7, 12, 0.98) 75%);
+    color: var(--gold-bright);
+    font-family: 'Cinzel', serif;
+    letter-spacing: 2px;
+    padding: 24px;
+  }
+  #rotate-hint .rotate-icon {
+    font-size: 54px;
+    margin-bottom: 18px;
+    color: var(--rune-blue);
+    text-shadow: 0 0 18px rgba(126, 200, 255, 0.8);
+    animation: rotateHint 2.2s ease-in-out infinite;
+  }
+  @keyframes rotateHint {
+    0%, 20%  { transform: rotate(0deg); }
+    55%, 75% { transform: rotate(90deg); }
+    100%     { transform: rotate(90deg); }
+  }
+  #rotate-hint .rotate-text { font-size: 18px; }
+  @media (orientation: portrait) {
+    body.touch #rotate-hint.active { display: flex; }
+  }
+
+  /* ============ SCREENS ============ */
+  .screen {
+    position: fixed; inset: 0;
+    z-index: 60;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background:
+      radial-gradient(ellipse at 50% 30%, rgba(20, 28, 46, 0.88) 0%, rgba(5, 7, 12, 0.96) 75%);
+    backdrop-filter: blur(3px);
+  }
+  .screen.hidden { display: none; }
+  .panel {
+    max-width: 760px;
+    width: calc(100% - 48px);
+    max-height: calc(100vh - 48px);
+    overflow-y: auto;
+    text-align: center;
+    padding: 42px 48px;
+    background:
+      linear-gradient(180deg, rgba(22, 27, 39, 0.96), rgba(12, 15, 22, 0.98));
+    border: 2px solid var(--gold);
+    border-radius: 8px;
+    box-shadow:
+      0 0 0 1px rgba(0,0,0,0.9),
+      0 0 0 6px rgba(212, 169, 69, 0.18),
+      0 0 0 7px rgba(0,0,0,0.8),
+      0 0 60px rgba(0,0,0,0.9),
+      inset 0 0 40px rgba(0,0,0,0.5);
+    position: relative;
+  }
+  .panel::before {
+    content: 'ᚠ ᚢ ᚦ ᚨ ᚱ ᚲ   ᚷ ᚹ ᚺ ᚾ ᛁ ᛃ   ᚠ ᚢ ᚦ ᚨ ᚱ ᚲ';
+    display: block;
+    font-size: 13px;
+    letter-spacing: 6px;
+    color: rgba(212, 169, 69, 0.4);
+    margin-bottom: 18px;
+    white-space: nowrap;
+    overflow: hidden;
+  }
+
+  /* ---- Loading screen ---- */
+  #loading-screen { flex-direction: column; }
+  .rune-spinner {
+    width: 90px; height: 90px;
+    margin: 0 auto 26px;
+    border-radius: 50%;
+    border: 3px solid rgba(212, 169, 69, 0.2);
+    border-top-color: var(--gold-bright);
+    border-right-color: var(--rune-blue);
+    animation: spin 1.4s linear infinite;
+    position: relative;
+  }
+  .rune-spinner::after {
+    content: 'ᛟ';
+    position: absolute; inset: 0;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 34px;
+    color: var(--rune-blue);
+    text-shadow: 0 0 16px rgba(126, 200, 255, 0.9);
+    animation: spin 1.4s linear infinite reverse;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  #loading-screen .load-text {
+    font-family: 'Cinzel', serif;
+    font-size: 22px;
+    letter-spacing: 4px;
+    color: var(--gold-bright);
+    text-shadow: 0 0 14px rgba(212, 169, 69, 0.5);
+  }
+
+  /* ---- Titles ---- */
+  .game-title {
+    font-family: 'Cinzel Decorative', 'Cinzel', serif;
+    font-weight: 900;
+    font-size: clamp(32px, 5.6vw, 58px);
+    letter-spacing: 3px;
+    color: var(--gold-bright);
+    line-height: 1.1;
+    animation: lightningGlow 2.6s ease-in-out infinite;
+  }
+  @keyframes lightningGlow {
+    0%, 100% {
+      text-shadow: 0 0 12px rgba(212, 169, 69, 0.5), 0 0 40px rgba(126, 200, 255, 0.15), 0 4px 8px rgba(0,0,0,0.9);
+    }
+    45% {
+      text-shadow: 0 0 12px rgba(212, 169, 69, 0.5), 0 0 40px rgba(126, 200, 255, 0.15), 0 4px 8px rgba(0,0,0,0.9);
+    }
+    50% {
+      text-shadow:
+        0 0 20px rgba(255, 255, 255, 0.95),
+        0 0 45px rgba(126, 200, 255, 0.9),
+        0 0 90px rgba(126, 200, 255, 0.5),
+        0 4px 8px rgba(0,0,0,0.9);
+    }
+    55% {
+      text-shadow: 0 0 12px rgba(212, 169, 69, 0.5), 0 0 40px rgba(126, 200, 255, 0.15), 0 4px 8px rgba(0,0,0,0.9);
+    }
+    78% {
+      text-shadow:
+        0 0 16px rgba(255, 255, 255, 0.7),
+        0 0 36px rgba(126, 200, 255, 0.6),
+        0 4px 8px rgba(0,0,0,0.9);
+    }
+  }
+  .subtitle {
+    font-family: 'Cinzel', serif;
+    font-size: 19px;
+    letter-spacing: 7px;
+    text-transform: uppercase;
+    color: #aeb8cc;
+    margin-top: 8px;
+  }
+  .story {
+    font-size: 15px;
+    line-height: 1.7;
+    color: #c9c2ae;
+    margin: 24px auto 26px;
+    max-width: 620px;
+  }
+  .screen-heading {
+    font-family: 'Cinzel Decorative', 'Cinzel', serif;
+    font-weight: 700;
+    font-size: 34px;
+    letter-spacing: 3px;
+    color: var(--gold-bright);
+    text-shadow: 0 0 16px rgba(212, 169, 69, 0.5), 0 3px 6px rgba(0,0,0,0.9);
+    margin-bottom: 10px;
+  }
+  .screen-sub {
+    font-size: 16px;
+    letter-spacing: 2px;
+    color: #b8c0d0;
+    margin-bottom: 20px;
+  }
+  .final-score {
+    font-family: 'Cinzel Decorative', 'Cinzel', serif;
+    font-weight: 900;
+    font-size: 52px;
+    color: var(--gold-bright);
+    text-shadow: 0 0 20px rgba(212, 169, 69, 0.6);
+    margin: 14px 0 6px;
+  }
+  .final-stats {
+    font-size: 15px;
+    letter-spacing: 1px;
+    color: #aab4c6;
+    margin-bottom: 26px;
+    line-height: 1.8;
+  }
+
+  /* ---- Buttons ---- */
+  .btn {
+    pointer-events: auto;
+    display: inline-block;
+    font-family: 'Cinzel', serif;
+    font-weight: 700;
+    font-size: 17px;
+    letter-spacing: 3px;
+    text-transform: uppercase;
+    color: var(--gold-bright);
+    background: linear-gradient(180deg, rgba(38, 45, 62, 0.95), rgba(18, 22, 32, 0.95));
+    border: 2px solid var(--gold);
+    border-radius: 5px;
+    padding: 13px 38px;
+    margin: 8px 10px;
+    cursor: pointer;
+    box-shadow: 0 0 0 1px rgba(0,0,0,0.8), 0 4px 14px rgba(0,0,0,0.6);
+    transition: box-shadow 0.2s ease, transform 0.15s ease, color 0.2s ease;
+  }
+  .btn:hover {
+    color: #fff3d0;
+    box-shadow:
+      0 0 0 1px rgba(0,0,0,0.8),
+      0 0 22px rgba(212, 169, 69, 0.75),
+      0 0 50px rgba(212, 169, 69, 0.3),
+      inset 0 0 14px rgba(212, 169, 69, 0.2);
+    transform: translateY(-2px);
+  }
+  .btn:active { transform: translateY(0); }
+
+  /* ---- Controls table ---- */
+  .controls {
+    margin: 26px auto 6px;
+    border-collapse: collapse;
+    font-size: 13.5px;
+    text-align: left;
+  }
+  .controls td {
+    padding: 5px 16px;
+    border-bottom: 1px solid rgba(212, 169, 69, 0.15);
+    color: #c9c2ae;
+  }
+  .controls td:first-child {
+    color: var(--gold-bright);
+    font-weight: 700;
+    letter-spacing: 1px;
+    white-space: nowrap;
+  }
+  .controls-caption {
+    font-size: 13px;
+    letter-spacing: 4px;
+    text-transform: uppercase;
+    color: #8a94a8;
+    margin-top: 26px;
+  }
+
+  /* ---- Responsive ---- */
+  @media (max-width: 900px) {
+    #bars { width: 220px; }
+    #minimap { width: 150px; height: 150px; }
+    .ability { width: 56px; height: 56px; }
+    .ab-icon { font-size: 20px; }
+    .ab-name { display: none; }
+    #message { font-size: 24px; }
+    #message.big { font-size: 32px; }
+    .panel { padding: 26px 22px; }
+  }
+  @media (max-width: 620px) {
+    #score-text { font-size: 18px; top: 14px; right: 14px; }
+    #wave-info { padding: 5px 16px; }
+    #wave-text { font-size: 15px; }
+    #vitals { left: 10px; bottom: 96px; }
+    #portrait { width: 46px; height: 46px; font-size: 24px; }
+    #bars { width: 160px; }
+    #combo-count { font-size: 30px; }
+  }
+
+  /* ---- Short / landscape-phone screens ---- */
+  @media (max-height: 500px) {
+    #bars { width: 180px; gap: 4px; }
+    .bar-wrap { height: 14px; }
+    #hp-bar { height: 16px; }
+    #stamina-bar { height: 9px; }
+    #thunder-bar { height: 11px; }
+    #hp-text { font-size: 10px; }
+    #thunder-text { font-size: 8px; }
+    #portrait { width: 42px; height: 42px; font-size: 20px; border-width: 2px; }
+    #minimap { width: 110px; height: 110px; top: 10px; left: 10px; border-width: 2px; }
+    #wave-info { top: 8px; padding: 4px 14px; }
+    #wave-text { font-size: 13px; letter-spacing: 2px; }
+    #enemies-text { font-size: 10px; }
+    #score-text { font-size: 16px; top: 10px; right: 66px; }
+    #combo { right: 14px; top: 38%; }
+    #combo-count { font-size: 26px; }
+    #combo-label { font-size: 10px; letter-spacing: 2px; }
+    #boss-bar { top: 56px; }
+    #boss-name { font-size: 14px; margin-bottom: 3px; }
+    #boss-track { height: 11px; }
+    #message { font-size: 20px; top: 26%; }
+    #message.big { font-size: 26px; }
+    #vitals { left: 8px; bottom: 8px; gap: 8px; }
+    #hammer-status { display: none; }
+    .panel { padding: 16px 18px; max-height: calc(100vh - 24px); }
+    .game-title { font-size: clamp(24px, 4.5vh, 34px); }
+    .subtitle { font-size: 13px; letter-spacing: 4px; margin-top: 4px; }
+    .story { font-size: 12px; line-height: 1.5; margin: 12px auto 14px; }
+    .screen-heading { font-size: 24px; }
+    .screen-sub { font-size: 13px; margin-bottom: 12px; }
+    .final-score { font-size: 34px; margin: 8px 0 4px; }
+    .final-stats { font-size: 12px; margin-bottom: 14px; line-height: 1.6; }
+    .btn { font-size: 13px; padding: 9px 22px; margin: 5px 6px; }
+    .controls { font-size: 11px; margin: 12px auto 4px; }
+    .controls td { padding: 3px 10px; }
+    .controls-caption { margin-top: 12px; font-size: 11px; }
+    .panel::before { font-size: 10px; letter-spacing: 4px; margin-bottom: 10px; }
+    .rune-spinner { width: 56px; height: 56px; margin-bottom: 14px; }
+    .rune-spinner::after { font-size: 22px; }
+    #loading-screen .load-text { font-size: 16px; }
+  }
+
+  /* ---- Touch devices: hide the desktop ability bar (touch buttons replace
+         it) and keep the score clear of the pause button. ---- */
+  body.touch #abilities { display: none; }
+  body.touch #score-text { right: calc(70px + env(safe-area-inset-right, 0px)); }
+  body.touch #vitals { bottom: calc(10px + env(safe-area-inset-bottom, 0px)); }
+  body.touch #hammer-status { bottom: calc(2px + env(safe-area-inset-bottom, 0px)); }
+
+  /* Touch controls table on the menu (hidden on desktop). */
+  .controls-touch { display: none; }
+  body.touch .controls-desktop { display: none; }
+  body.touch .controls-touch { display: table; margin: 26px auto 6px; border-collapse: collapse; font-size: 13.5px; text-align: left; }
+  body.touch .controls-touch td { padding: 5px 16px; border-bottom: 1px solid rgba(212, 169, 69, 0.15); color: #c9c2ae; }
+  body.touch .controls-touch td:first-child { color: var(--gold-bright); font-weight: 700; letter-spacing: 1px; white-space: nowrap; }
+</style>
+</head>
+<body>
+
+<canvas id="game"></canvas>
+
+<!-- ============ HUD ============ -->
+<div id="hud" class="hidden">
+  <!-- Minimap -->
+  <canvas id="minimap" width="200" height="200"></canvas>
+
+  <!-- Wave info -->
+  <div id="wave-info">
+    <div id="wave-text">WAVE 1</div>
+    <div id="enemies-text">Foes remaining: 0</div>
+  </div>
+
+  <!-- Score -->
+  <div id="score-text">0</div>
+
+  <!-- Combo -->
+  <div id="combo">
+    <div id="combo-count">0</div>
+    <div id="combo-label">Hit Chain</div>
+  </div>
+
+  <!-- Boss bar -->
+  <div id="boss-bar">
+    <div id="boss-name">Hrungnir, the Stone-Hearted</div>
+    <div id="boss-track">
+      <div id="boss-ghost"></div>
+      <div id="boss-fill"></div>
+    </div>
+  </div>
+
+  <!-- Center message -->
+  <div id="message"></div>
+
+  <!-- Crosshair -->
+  <div id="crosshair"></div>
+
+  <!-- Vitals -->
+  <div id="vitals">
+    <div id="portrait">ᚦ</div>
+    <div id="bars">
+      <div class="bar-wrap" id="hp-bar">
+        <div id="hp-ghost"></div>
+        <div id="hp-fill"></div>
+        <div id="hp-text">100 / 100</div>
+      </div>
+      <div class="bar-wrap" id="stamina-bar">
+        <div id="stamina-fill"></div>
+      </div>
+      <div class="bar-wrap" id="thunder-bar">
+        <div id="thunder-fill"></div>
+        <div id="thunder-text">THUNDER</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Abilities -->
+  <div id="abilities">
+    <div class="ability" data-key="E">
+      <div class="ab-key">E</div>
+      <div class="ab-icon">⚡</div>
+      <div class="ab-name">Lightning Call</div>
+      <div class="ab-cd"></div>
+    </div>
+    <div class="ability" data-key="Q">
+      <div class="ab-key">Q</div>
+      <div class="ab-icon">ᛉ</div>
+      <div class="ab-name">Thunder Slam</div>
+      <div class="ab-cd"></div>
+    </div>
+    <div class="ability" data-key="R">
+      <div class="ab-key">R</div>
+      <div class="ab-icon">ᚦ</div>
+      <div class="ab-name">Wrath of Asgard</div>
+      <div class="ab-cd"></div>
+    </div>
+    <div class="ability" data-key="C">
+      <div class="ab-key">C</div>
+      <div class="ab-icon">➰</div>
+      <div class="ab-name">Dodge Roll</div>
+      <div class="ab-cd"></div>
+    </div>
+  </div>
+  <div id="hammer-status">Mjölnir in hand</div>
+</div>
+
+<!-- ============ OVERLAYS ============ -->
+<div id="damage-layer"></div>
+<div id="flash"></div>
+<div id="vignette"></div>
+
+<!-- ============ TOUCH (SPEC2) ============ -->
+<button id="pause-btn" aria-label="Pause">ᛁᛁ</button>
+<div id="rotate-hint">
+  <div class="rotate-icon">▯</div>
+  <div class="rotate-text">Rotate your device to landscape,<br>son of Asgard.</div>
+</div>
+
+<!-- ============ SCREENS ============ -->
+<div id="loading-screen" class="screen">
+  <div>
+    <div class="rune-spinner"></div>
+    <div class="load-text">Forging Midgard...</div>
+    <div id="loading-text" class="load-text" style="font-size: 14px; letter-spacing: 2px; color: #aeb8cc; margin-top: 10px; min-height: 18px;"></div>
+  </div>
+</div>
+
+<div id="menu-screen" class="screen hidden">
+  <div class="panel">
+    <div class="game-title">THUNDERBORN</div>
+    <div class="subtitle">The Wrath of Thor</div>
+    <p class="story">
+      Ragnarök draws near. The jötnar and the restless dead invade Midgard and march
+      on the Runestone Circle of Odin. Take up Mjölnir, thunder-born son of Asgard —
+      hold the circle through five waves, and when the stone giant Hrungnir rises from
+      the mountain, strike down the Stone-Hearted or all will be swallowed by the frost.
+    </p>
+    <button id="start-btn" class="btn">Begin the Battle</button>
+    <div class="controls-caption">— The Saga of Controls —</div>
+    <table class="controls controls-desktop">
+      <tr><td>W A S D</td><td>Move</td></tr>
+      <tr><td>Shift</td><td>Sprint</td></tr>
+      <tr><td>Space</td><td>Jump</td></tr>
+      <tr><td>Mouse</td><td>Look / aim camera</td></tr>
+      <tr><td>Left Click</td><td>Mjölnir combo (3 hits)</td></tr>
+      <tr><td>Right Click</td><td>Throw / recall Mjölnir</td></tr>
+      <tr><td>E</td><td>Lightning Call — bolts strike nearby foes</td></tr>
+      <tr><td>Q</td><td>Thunder Slam — shattering leap smash</td></tr>
+      <tr><td>R</td><td>Wrath of Asgard — ultimate storm (full thunder)</td></tr>
+      <tr><td>C</td><td>Dodge Roll</td></tr>
+      <tr><td>Esc</td><td>Pause</td></tr>
+    </table>
+    <table class="controls controls-touch">
+      <tr><td>Left thumb</td><td>Floating joystick — move</td></tr>
+      <tr><td>Right thumb</td><td>Drag anywhere on the right — look / aim</td></tr>
+      <tr><td>ᛏ ATTACK</td><td>Mjölnir combo (3 hits)</td></tr>
+      <tr><td>ᚺ THROW</td><td>Throw / recall Mjölnir</td></tr>
+      <tr><td>ᛄ JUMP</td><td>Jump</td></tr>
+      <tr><td>ᛒ DODGE</td><td>Dodge roll</td></tr>
+      <tr><td>ᛉ LIGHTNING</td><td>Lightning Call — bolts strike nearby foes</td></tr>
+      <tr><td>ᛟ SLAM</td><td>Thunder Slam — shattering leap smash</td></tr>
+      <tr><td>ᚦ WRATH</td><td>Wrath of Asgard — ultimate storm (full thunder)</td></tr>
+      <tr><td>ᛋ SPRINT</td><td>Tap to toggle sprint</td></tr>
+      <tr><td>⏸ (top right)</td><td>Pause</td></tr>
+    </table>
+  </div>
+</div>
+
+<div id="pause-screen" class="screen hidden">
+  <div class="panel">
+    <div class="screen-heading">The Battle Pauses</div>
+    <div class="screen-sub">The storm holds its breath...</div>
+    <button id="resume-btn" class="btn">Resume</button>
+    <button id="restart-btn" class="btn">Restart</button>
+  </div>
+</div>
+
+<div id="gameover-screen" class="screen hidden">
+  <div class="panel">
+    <div class="screen-heading">Thor has fallen...</div>
+    <div class="screen-sub">Valhalla awaits</div>
+    <div class="final-score" id="final-score">0</div>
+    <div class="final-stats" id="final-stats"></div>
+    <button id="retry-btn" class="btn">Rise Again</button>
+  </div>
+</div>
+
+<div id="victory-screen" class="screen hidden">
+  <div class="panel">
+    <div class="screen-heading">Hrungnir is slain!</div>
+    <div class="screen-sub">Midgard stands.</div>
+    <div class="final-score" id="victory-score">0</div>
+    <div class="final-stats" id="victory-stats"></div>
+    <button id="play-again-btn" class="btn">Fight Again</button>
+  </div>
+</div>
+
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+  }
+}
+</script>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>
